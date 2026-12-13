@@ -40,7 +40,9 @@ function reply(tokens: number): Response {
 	});
 }
 
-async function setup(pause: "payload" | "transport" | "response", tokens = 100_000) {
+type Pause = "headers" | "payload" | "transport" | "response";
+
+async function start(pause: Pause, tokens = 100_000) {
 	const gate = Promise.withResolvers<void>();
 	const sent: unknown[] = [];
 	const checks: Array<boolean | undefined> = [];
@@ -95,6 +97,9 @@ async function setup(pause: "payload" | "transport" | "response", tokens = 100_0
 	});
 	const extension: ExtensionFactory = (pi) => {
 		pi.on("cache_warming_decision", policy);
+		pi.on("before_provider_headers", async () => {
+			if (sent.length === 1 && pause === "headers") await gate.promise;
+		});
 		pi.on("before_provider_request", hook);
 	};
 	const manager = SessionManager.inMemory();
@@ -116,16 +121,72 @@ async function setup(pause: "payload" | "transport" | "response", tokens = 100_0
 	await session.prompt("hello");
 	expect(session.getLastAssistantText()).toBe("ok");
 	const before = session.getSessionStats().tokens.total;
-	await vi.advanceTimersByTimeAsync(270_000);
-	expect(hook).toHaveBeenCalledTimes(2);
-	expect(fetch).toHaveBeenCalledTimes(pause === "payload" ? 1 : 2);
-	expect(policy).toHaveBeenCalledOnce();
 	return { session, manager, before, decision, fetch, sent, checks, requests, events, route, gate, policy, hook };
+}
+
+async function setup(pause: Exclude<Pause, "headers">, tokens?: number) {
+	const fixture = await start(pause, tokens);
+	await vi.advanceTimersByTimeAsync(270_000);
+	expect(fixture.hook).toHaveBeenCalledTimes(2);
+	expect(fixture.fetch).toHaveBeenCalledTimes(pause === "payload" ? 1 : 2);
+	expect(fixture.policy).toHaveBeenCalledOnce();
+	return fixture;
 }
 
 afterEach(() => vi.useRealTimers());
 
 describe("native cache warming dispatch", () => {
+	it.each(["headers", "payload"] as const)("does not rearm after a temporary veto at %s", async (pause) => {
+		const { decision, gate, session, sent, policy, events, route } = await start(pause);
+		decision.expires = Infinity;
+		const runtime = session.modelRuntime;
+		const stream = runtime.streamSimple.bind(runtime);
+		// Restore availability after the dispatch decision, before the warmer handles the result.
+		vi.spyOn(runtime, "streamSimple").mockImplementationOnce((...args) => {
+			const request = stream(...args);
+			void request.result().then(() => {
+				decision.valid = true;
+			});
+			return request;
+		});
+		await vi.advanceTimersByTimeAsync(270_000);
+		decision.valid = false;
+		gate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(decision.valid).toBe(true);
+		expect(sent).toHaveLength(1);
+
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(sent).toHaveLength(1);
+		expect(events).toHaveLength(0);
+		expect(policy).toHaveBeenCalledOnce();
+		expect(route).toHaveBeenCalledOnce();
+		expect(session.cacheWarmingStatus?.state).toBe("inactive");
+
+		await session.prompt("next");
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(route).toHaveBeenCalledTimes(2);
+		expect(sent).toHaveLength(3);
+		expect(events).toHaveLength(1);
+	});
+
+	it.each(["headers", "payload"] as const)("warms twice if restored before the %s check", async (pause) => {
+		const { decision, gate, session, sent, policy, events, route } = await start(pause);
+		decision.expires = Infinity;
+		await vi.advanceTimersByTimeAsync(270_000);
+		decision.valid = false;
+		expect(session.cacheWarmingStatus?.state).toBe("inactive");
+		decision.valid = true;
+		gate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(events).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(sent).toHaveLength(3);
+		expect(events).toHaveLength(2);
+		expect(policy).toHaveBeenCalledTimes(2);
+		expect(route).toHaveBeenCalledOnce();
+	});
+
 	it.each(["expiry", "revocation", "deadline", "cancellation"])("stops after the payload hook: %s", async (cause) => {
 		const { gate, decision, session, fetch, route, events, policy } = await setup(
 			"payload",
