@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { requireUpstreamRelease } from "./require-upstream-release.mjs";
 
 const DEFAULT_REPO = "earendil-works/pi";
 const DEFAULT_BASE_PATH = "packages/coding-agent";
@@ -354,6 +355,7 @@ try {
 	if (command === "extract") {
 		extractReleaseNotes(options);
 	} else if (command === "fix-github-releases") {
+		requireUpstreamRelease();
 		fixGithubReleases(options);
 	} else {
 		throw new Error(`Unknown command: ${command}`);

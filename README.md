@@ -1,10 +1,18 @@
+# Electivus Pi — unofficial fork of earendil-works/pi
+
+This is an independent distribution, not an official or endorsed release of [Pi](https://github.com/earendil-works/pi). Use [Electivus installation instructions](electivus/README.md) for `electivus-pi`, [release preparation](electivus/RELEASE.md) for local builds, and [Electivus issues](https://github.com/Electivus/electivus-pi/issues) for support. `@electivus/pi` is a proposed npm name. We have not published it or confirmed scope rights.
+
+For **official Pi**, use [pi.dev](https://pi.dev) or [upstream downloads](https://github.com/earendil-works/pi/releases). The logo, npm badge and installation examples below describe upstream Pi. Its installers, `pi` command and updates do **not** install Electivus Pi.
+
+---
+
 <p align="center">
   <a href="https://pi.dev">
     <img alt="pi logo" src="https://pi.dev/logo-auto.svg" width="128">
   </a>
 </p>
 <p align="center">
-  <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
+  <a href="https://github.com/Electivus/electivus-pi/issues">Electivus Pi support</a>
   <a href="https://www.npmjs.com/package/@earendil-works/pi-coding-agent"><img alt="npm" src="https://img.shields.io/npm/v/@earendil-works/pi-coding-agent?style=flat-square" /></a>
 </p>
 
@@ -21,6 +29,8 @@ Pi ships with powerful defaults but skips features like sub-agents and plan mode
 Use Pi [interactively](packages/coding-agent/docs/usage.md), automate it in [print or JSON mode](packages/coding-agent/docs/cli.md), control it over [RPC](packages/coding-agent/docs/rpc.md), or build apps with the [Pi TypeScript SDK](packages/coding-agent/docs/sdk.md). See [OpenClaw](https://github.com/OpenClaw/OpenClaw) for a real-world integration.
 
 ## Getting started
+
+> These commands install **official Pi**. To build and install `electivus-pi`, follow [the fork guide](electivus/README.md).
 
 Install the command-line interface:
 

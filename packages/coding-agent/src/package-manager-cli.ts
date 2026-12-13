@@ -18,9 +18,11 @@ import { selectConfig } from "./cli/config-selector.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import {
 	APP_NAME,
+	CLI_VERSION,
 	CONFIG_DIR_NAME,
 	detectInstallChange,
 	detectInstallMethod,
+	FORK,
 	getAgentDir,
 	getConfiguredSelfUpdateArgv,
 	getPackageDir,
@@ -322,6 +324,7 @@ function getPackageCommandUsage(command: PackageCommand): string {
 		case "remove":
 			return `${APP_NAME} remove <source> [-l] [--approve|--no-approve]`;
 		case "update":
+			if (FORK) return `${APP_NAME} update <source> | --extension <source> | --extensions | --models`;
 			return `${APP_NAME} update [source|self|pi] [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]`;
 		case "list":
 			return `${APP_NAME} list [--approve|--no-approve]`;
@@ -345,7 +348,12 @@ Options:
 `);
 }
 
+const manualUpdate = FORK
+	? `CLI self-update is disabled. Install a verified ${FORK.title} archive manually. See ${FORK.homepage}/releases`
+	: undefined;
+
 function printPackageCommandHelp(command: PackageCommand): void {
+	if (FORK) console.log(chalk.bold(CLI_VERSION));
 	switch (command) {
 		case "install":
 			console.log(`${chalk.bold("Usage:")}
@@ -387,6 +395,10 @@ Examples:
 			return;
 
 		case "update":
+			if (FORK) {
+				console.log(`Usage: ${getPackageCommandUsage("update")}\n\n${manualUpdate}`);
+				return;
+			}
 			console.log(`${chalk.bold("Usage:")}
   ${getPackageCommandUsage("update")}
 
@@ -1103,6 +1115,11 @@ export async function handlePackageCommand(
 		return true;
 	}
 
+	if (FORK && options.command === "update" && updateTargetIncludesSelf(options.updateTarget ?? { type: "self" })) {
+		console.error(`${CLI_VERSION}\n${manualUpdate}\nUse ${APP_NAME} update --extensions to update packages only.`);
+		process.exitCode = 1;
+		return true;
+	}
 	if (options.command === "update" && options.updateTarget?.type === "models") {
 		try {
 			await refreshModelCatalogs(getAgentDir());

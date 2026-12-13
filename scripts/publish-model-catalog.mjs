@@ -21,6 +21,7 @@ import {
 	MODEL_CATALOG_SCHEMA_VERSION,
 	parseModelCatalogIndex,
 } from "./model-catalog-protocol.ts";
+import { requireUpstreamRelease } from "./require-upstream-release.mjs";
 import { MINIMUM_PI_VERSION } from "./model-catalog-minimum-version.mjs";
 
 // The storage layout, index format, and version ordering are defined in
@@ -261,6 +262,7 @@ function buildIndex(existingIndex, publication) {
 
 async function main() {
 	const options = parseArgs(process.argv.slice(2));
+	if (!options.dryRun) requireUpstreamRelease();
 	const inputDir = resolve(options.input);
 	const bundle = validateBundle(inputDir);
 	const publication = {

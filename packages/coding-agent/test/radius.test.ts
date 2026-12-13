@@ -14,6 +14,7 @@ function radiusOAuthCredential(gatewayBaseUrl: string) {
 		access: "access-token",
 		refresh: "refresh-token",
 		expires: Date.now() + 60 * 60 * 1000,
+		gateway: "https://radius.pi.dev",
 		gatewayConfig: radiusConfig(gatewayBaseUrl),
 	};
 }
