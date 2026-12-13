@@ -225,6 +225,22 @@ describe("native cache warming dispatch", () => {
 		expect(session.cacheWarmingStatus?.state).toBe("scheduled");
 	});
 
+	it("rearms after a timely send with a response past the old deadline", async () => {
+		const { gate, decision, session, events, sent, route, policy } = await setup("response");
+		decision.expires = Infinity;
+		await vi.advanceTimersByTimeAsync(15_001);
+		gate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(events).toHaveLength(1);
+		expect(sent).toHaveLength(2);
+		expect(session.cacheWarmingStatus?.state).toBe("scheduled");
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(sent).toHaveLength(3);
+		expect(events).toHaveLength(2);
+		expect(policy).toHaveBeenCalledTimes(2);
+		expect(route).toHaveBeenCalledOnce();
+	});
+
 	it("counts a successful send even if the route expires before its response", async () => {
 		const { gate, fetch, manager, session, events, before, route, policy } = await setup("response");
 		await vi.advanceTimersByTimeAsync(1001);

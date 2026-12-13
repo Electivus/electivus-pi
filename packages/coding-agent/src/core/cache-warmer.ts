@@ -65,6 +65,8 @@ export interface CacheWarmRequest {
 	options: ModelsSimpleStreamOptions;
 }
 
+type RefreshStage = "dispatch" | "refreshed" | "failed";
+
 interface ActiveRun extends CacheWarmRequest {
 	/** The route can expire while a valid request is already in flight. */
 	isCurrent: () => boolean;
@@ -236,7 +238,7 @@ export class CacheWarmer {
 
 	private async refresh(run: ActiveRun): Promise<void> {
 		run.timer = undefined;
-		if (!this.validateRun(run)) return;
+		if (!this.validateRun(run, "dispatch")) return;
 		const branch = this.sessionManager.getBranch();
 		const leaf = branch.at(-1);
 		const decision = this.evaluate(run, branch);
@@ -253,7 +255,7 @@ export class CacheWarmer {
 		} catch {
 			// Extension failures fall back to pi's own decision.
 		}
-		if (!this.validateRun(run, leaf)) return;
+		if (!this.validateRun(run, "dispatch", leaf)) return;
 		const extensionOverride = action !== decision.action;
 		if (action === "stop") {
 			const reason = extensionOverride
@@ -267,8 +269,9 @@ export class CacheWarmer {
 
 		run.extensionOverride = extensionOverride;
 		const options = getCacheWarmingRequestOptions(run.options, run.controller.signal);
-		let inFlight = true;
-		options.canDispatchCacheWarm = () => inFlight && this.run === run && !this.dispatchStopReason(run, leaf);
+		let stage: RefreshStage = "dispatch";
+		options.canDispatchCacheWarm = () =>
+			stage === "dispatch" && this.run === run && !this.stopReason(run, stage, leaf);
 		try {
 			const message = await this.models.streamSimple(run.model, run.context, options).result();
 			if (this.run !== run) return;
@@ -278,6 +281,7 @@ export class CacheWarmer {
 				return;
 			}
 			if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+				stage = "refreshed";
 				const entry = this.sessionManager.appendUsage(
 					"cache_warm",
 					message.provider,
@@ -290,26 +294,26 @@ export class CacheWarmer {
 		} catch {
 			// Cache warming is best-effort and must not affect the active agent run.
 		} finally {
-			inFlight = false;
+			if (stage === "dispatch") stage = "failed";
 		}
-		if (this.validateRun(run, leaf)) this.schedule(run);
+		if (this.validateRun(run, stage, leaf)) this.schedule(run);
 	}
 
 	private onBranch(leaf: SessionEntry | undefined): boolean {
 		return !leaf || this.sessionManager.getBranch().includes(leaf);
 	}
 
-	private dispatchStopReason(run: ActiveRun, leaf?: SessionEntry): string | undefined {
+	private stopReason(run: ActiveRun, stage: RefreshStage, leaf?: SessionEntry): string | undefined {
 		const reason = this.getModeStopReason(run);
 		if (reason) return reason;
 		if (!run.isCurrent() || !this.onBranch(leaf)) return "conversation context changed";
-		if (Date.now() > run.refreshDeadlineAt) return "cache refresh deadline missed";
+		if (stage !== "refreshed" && Date.now() > run.refreshDeadlineAt) return "cache refresh deadline missed";
 		return undefined;
 	}
 
-	private validateRun(run: ActiveRun, leaf?: SessionEntry): boolean {
+	private validateRun(run: ActiveRun, stage: RefreshStage, leaf?: SessionEntry): boolean {
 		if (this.run !== run) return false;
-		const reason = this.dispatchStopReason(run, leaf);
+		const reason = this.stopReason(run, stage, leaf);
 		if (!reason) return true;
 		this.stop(reason);
 		return false;
