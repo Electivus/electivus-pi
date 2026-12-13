@@ -280,7 +280,11 @@ export class CacheWarmer {
 				this.stop("conversation context changed");
 				return;
 			}
-			if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+			if (message.stopReason === "aborted") {
+				this.stop("cache refresh aborted");
+				return;
+			}
+			if (message.stopReason !== "error") {
 				stage = "refreshed";
 				const entry = this.sessionManager.appendUsage(
 					"cache_warm",
