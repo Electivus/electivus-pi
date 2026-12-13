@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { requireUpstreamRelease } from "./require-upstream-release.mjs";
 import { getPublicWorkspacePackages } from "./release-packages.mjs";
 
 const RELEASES_PREFIX = "releases/v1";
@@ -267,6 +268,7 @@ export async function advanceLatestRelease(version, readLatest, writeLatest) {
 }
 
 async function main() {
+	requireUpstreamRelease();
 	const options = parseArgs(process.argv.slice(2));
 	const packages = getPublicWorkspacePackages();
 	for (const pkg of packages) {
