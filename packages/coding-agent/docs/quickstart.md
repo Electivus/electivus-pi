@@ -1,3 +1,5 @@
+> **Electivus Pi — unofficial fork of earendil-works/pi.** The install commands on this page are for **official Pi**, not this fork. See [the Electivus Pi guide](https://github.com/Electivus/electivus-pi/tree/main/electivus).
+
 # Quickstart
 
 Pi runs in your terminal and works with files on your machine. To use it, you need access to a model through a supported provider. This can be a subscription, an API key, or a local model.
