@@ -171,6 +171,23 @@ function mergeHeaders(
 	return merged;
 }
 
+// A veto must remain terminal even if the route recovers before the warmer receives the error.
+// Both lazy setup and provider payload failures use the request signal to distinguish aborts.
+function cacheWarmDispatch(canDispatch: () => boolean, signal?: AbortSignal) {
+	const veto = new AbortController();
+	return {
+		signal: signal ? AbortSignal.any([signal, veto.signal]) : veto.signal,
+		check() {
+			try {
+				if (!canDispatch()) throw new Error("Request is no longer current");
+			} catch (error) {
+				veto.abort(error);
+				throw error;
+			}
+		},
+	};
+}
+
 /** Configured pi-ai Models collection used by coding-agent and SDK consumers. */
 export class ModelRuntime implements Models {
 	private readonly models: MutableModels;
@@ -779,15 +796,26 @@ export class ModelRuntime implements Models {
 				options?.signal,
 			);
 		}
+		const warm = options?.canDispatchCacheWarm && cacheWarmDispatch(options.canDispatchCacheWarm, options.signal);
 		return lazyStream(
 			model,
 			async () => {
 				assertChatModel(model);
 				const prepared = await this.prepareRequest(model, options);
+				if (warm) {
+					warm.check();
+					const { onPayload } = prepared.options;
+					prepared.options.signal = warm.signal;
+					prepared.options.onPayload = async (payload, model) => {
+						const result = await onPayload?.(payload, model);
+						warm.check();
+						return result;
+					};
+				}
 				return prepared.provider.streamSimple(prepared.model, transcript, prepared.options as SimpleStreamOptions);
 			},
 			undefined,
-			options?.signal,
+			warm?.signal ?? options?.signal,
 		);
 	}
 
@@ -1078,7 +1106,21 @@ export class ModelRuntime implements Models {
 		const routed = `${name} routed to ${route.model.provider}/${route.model.id}`;
 		if (!target) throw new Error(`${routed}, which is not a physical model.`);
 		if (!this.hasConfiguredAuth(target.provider)) throw new Error(`${routed}, which has no credentials.`);
-		return { model: target, thinkingLevel: clampThinkingLevel(target, route.thinkingLevel), state: route.state };
+		const resolved: ModelRoute = {
+			model: target,
+			thinkingLevel: clampThinkingLevel(target, route.thinkingLevel),
+			state: route.state,
+		};
+		const { canWarmCache } = route;
+		if (canWarmCache) {
+			const provider = this.getProvider(target.provider);
+			resolved.canWarmCache = () =>
+				this.virtualModels.get(model.provider)?.get(model.id) === virtual &&
+				this.getProvider(target.provider) === provider &&
+				this.getPhysicalModel(target.provider, target.id) === target &&
+				canWarmCache();
+		}
+		return resolved;
 	}
 
 	/** A catalog chat model that is not virtual. */

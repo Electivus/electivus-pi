@@ -32,7 +32,7 @@ import {
 	type StreamFn,
 	type ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import { contentText, getCurrentSystemMessage, getCurrentTools, retryDelayMs } from "@earendil-works/pi-ai";
+import { type Api, contentText, getCurrentSystemMessage, getCurrentTools, retryDelayMs } from "@earendil-works/pi-ai";
 import type {
 	AssistantMessage,
 	AuthResult,
@@ -171,6 +171,20 @@ const runtimeStreamFunctions = new WeakMap<StreamFn, ModelRuntime>();
 /** Mark `streamFn` as resolving auth through `modelRuntime` on its own. */
 export function markRuntimeStreamFunction(streamFn: StreamFn, modelRuntime: ModelRuntime): void {
 	runtimeStreamFunctions.set(streamFn, modelRuntime);
+}
+
+interface RequestRoute {
+	selection: Model<Api>;
+	thinkingLevel: ThinkingLevel;
+	state: unknown;
+	canWarmCache?: () => boolean;
+}
+
+const routedRequests = new WeakMap<Model<Api>, RequestRoute>();
+
+/** The route that prepared this request, never a previous route to the same catalog model. */
+export function getRequestRoute(model: Model<Api>): RequestRoute | undefined {
+	return routedRequests.get(model);
 }
 
 // ============================================================================
@@ -907,6 +921,7 @@ export class AgentSession {
 			const lastResponse = context.messages.findLastIndex((message) => message.role === "assistant");
 			const userTurn = context.messages.slice(lastResponse + 1).some((message) => message.role === "user");
 			const state = getVirtualModelState(this.sessionManager.getBranch(), model.provider, model.id);
+			this._cacheWarmer?.cancel();
 			const route = await this._modelRuntime.resolveModel(model, convertToLlm(context.messages), {
 				reason: failed ? "retry" : userTurn ? "user" : "continuation",
 				thinkingLevel,
@@ -927,7 +942,16 @@ export class AgentSession {
 				await this._runAutoCompaction("threshold", false);
 				({ previous, context } = await prepare());
 			}
-			return { ...previous, context, model: route.model, thinkingLevel: route.thinkingLevel };
+			// The loop passes the prepared model through to streamFn. A request-local copy keeps
+			// the route off the catalog model, which other sessions can select directly.
+			const requestModel = { ...route.model };
+			routedRequests.set(requestModel, {
+				selection: model,
+				thinkingLevel,
+				state: route.state === undefined ? state : route.state,
+				canWarmCache: route.canWarmCache,
+			});
+			return { ...previous, context, model: requestModel, thinkingLevel: route.thinkingLevel };
 		};
 	}
 
@@ -2714,6 +2738,7 @@ export class AgentSession {
 		source: "set" | "cycle" | "restore",
 	): Promise<void> {
 		if (modelsAreEqual(previousModel, nextModel)) return;
+		this._cacheWarmer?.cancel();
 		await this._extensionRunner.emit({
 			type: "model_select",
 			model: nextModel,
@@ -2870,6 +2895,7 @@ export class AgentSession {
 		}
 
 		if (isChanging) {
+			this._cacheWarmer?.cancel();
 			this.sessionManager.appendThinkingLevelChange(effectiveLevel);
 			this._emit({ type: "thinking_level_changed", level: effectiveLevel });
 			void this._extensionRunner.emit({
@@ -3912,6 +3938,7 @@ export class AgentSession {
 			throw new Error("Wait for compaction to finish before reloading.");
 		}
 
+		this._cacheWarmer?.cancel();
 		const oldRunner = this._extensionRunner;
 		const previousFlagValues = oldRunner.getFlagValues();
 		await emitSessionShutdownEvent(oldRunner, { type: "session_shutdown", reason: "reload" });

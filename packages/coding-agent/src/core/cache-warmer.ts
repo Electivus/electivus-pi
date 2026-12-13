@@ -65,9 +65,12 @@ export interface CacheWarmRequest {
 	options: ModelsSimpleStreamOptions;
 }
 
+type RefreshStage = "dispatch" | "refreshed" | "failed";
+
 interface ActiveRun extends CacheWarmRequest {
-	/** False once the session's model or messages no longer match the request. */
+	/** The route can expire while a valid request is already in flight. */
 	isCurrent: () => boolean;
+	ownsResult: () => boolean;
 	ttlMs: number;
 	delayMs: number;
 	/** Latest safe time to send this refresh, leaving half the original expiry margin. */
@@ -129,14 +132,21 @@ export class CacheWarmer {
 	}
 
 	/** Keep the prompt cache entry written by `request` warm while `isCurrent` holds. */
-	start(request: CacheWarmRequest, isCurrent: () => boolean): void {
+	start(request: CacheWarmRequest, isCurrent: () => boolean, ownsResult = isCurrent): void {
 		this.clearRun();
 		const mode = this.getMode();
 		if (mode === "off") {
 			this.stop("cache warming disabled");
 			return;
 		}
-		if (!isCacheWarmingReplayable(request.model, request.options)) {
+		// Only the runtime can refresh credentials. Never hold on to caller-supplied request auth.
+		if (
+			request.options.apiKey !== undefined ||
+			request.options.headers !== undefined ||
+			request.options.env !== undefined ||
+			!isCacheWarmingReplayable(request.model, request.options) ||
+			!isCurrent()
+		) {
 			this.stop("request cannot be replayed safely");
 			return;
 		}
@@ -156,7 +166,8 @@ export class CacheWarmer {
 		}
 		this.run = {
 			...request,
-			isCurrent,
+			ownsResult,
+			isCurrent: () => isCurrent() && getPromptCacheTtlMs(request.model, request.options) === ttlMs,
 			ttlMs,
 			delayMs,
 			refreshDeadlineAt: 0,
@@ -227,9 +238,10 @@ export class CacheWarmer {
 
 	private async refresh(run: ActiveRun): Promise<void> {
 		run.timer = undefined;
-		if (!this.validateRun(run)) return;
-		if (this.refreshDeadlineMissed(run)) return;
-		const decision = this.evaluate(run);
+		if (!this.validateRun(run, "dispatch")) return;
+		const branch = this.sessionManager.getBranch();
+		const leaf = branch.at(-1);
+		const decision = this.evaluate(run, branch);
 		const { warmCost, missCost, continuationProbability } = decision;
 		let action = decision.action;
 		try {
@@ -243,7 +255,7 @@ export class CacheWarmer {
 		} catch {
 			// Extension failures fall back to pi's own decision.
 		}
-		if (!this.validateRun(run) || this.refreshDeadlineMissed(run)) return;
+		if (!this.validateRun(run, "dispatch", leaf)) return;
 		const extensionOverride = action !== decision.action;
 		if (action === "stop") {
 			const reason = extensionOverride
@@ -256,12 +268,24 @@ export class CacheWarmer {
 		}
 
 		run.extensionOverride = extensionOverride;
+		const options = getCacheWarmingRequestOptions(run.options, run.controller.signal);
+		let stage: RefreshStage = "dispatch";
+		options.canDispatchCacheWarm = () =>
+			stage === "dispatch" && this.run === run && !this.stopReason(run, stage, leaf);
 		try {
-			const message = await this.models
-				.streamSimple(run.model, run.context, getCacheWarmingRequestOptions(run.options, run.controller.signal))
-				.result();
-			if (!this.validateRun(run)) return;
-			if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+			const message = await this.models.streamSimple(run.model, run.context, options).result();
+			if (this.run !== run) return;
+			// Expiry prevents another send, not accounting for one that already succeeded.
+			if (!run.ownsResult() || !this.onBranch(leaf)) {
+				this.stop("conversation context changed");
+				return;
+			}
+			if (message.stopReason === "aborted") {
+				this.stop("cache refresh aborted");
+				return;
+			}
+			if (message.stopReason !== "error") {
+				stage = "refreshed";
 				const entry = this.sessionManager.appendUsage(
 					"cache_warm",
 					message.provider,
@@ -273,19 +297,27 @@ export class CacheWarmer {
 			}
 		} catch {
 			// Cache warming is best-effort and must not affect the active agent run.
+		} finally {
+			if (stage === "dispatch") stage = "failed";
 		}
-		if (this.run === run) this.schedule(run);
+		if (this.validateRun(run, stage, leaf)) this.schedule(run);
 	}
 
-	private refreshDeadlineMissed(run: ActiveRun): boolean {
-		if (Date.now() <= run.refreshDeadlineAt) return false;
-		this.stop("cache refresh deadline missed");
-		return true;
+	private onBranch(leaf: SessionEntry | undefined): boolean {
+		return !leaf || this.sessionManager.getBranch().includes(leaf);
 	}
 
-	private validateRun(run: ActiveRun): boolean {
+	private stopReason(run: ActiveRun, stage: RefreshStage, leaf?: SessionEntry): string | undefined {
+		const reason = this.getModeStopReason(run);
+		if (reason) return reason;
+		if (!run.isCurrent() || !this.onBranch(leaf)) return "conversation context changed";
+		if (stage !== "refreshed" && Date.now() > run.refreshDeadlineAt) return "cache refresh deadline missed";
+		return undefined;
+	}
+
+	private validateRun(run: ActiveRun, stage: RefreshStage, leaf?: SessionEntry): boolean {
 		if (this.run !== run) return false;
-		const reason = this.getModeStopReason(run) ?? (!run.isCurrent() ? "conversation context changed" : undefined);
+		const reason = this.stopReason(run, stage, leaf);
 		if (!reason) return true;
 		this.stop(reason);
 		return false;
@@ -298,8 +330,8 @@ export class CacheWarmer {
 		return undefined;
 	}
 
-	private evaluate(run: ActiveRun): CacheWarmingDecision {
-		return evaluateCacheWarming(run.model, lastPromptTokens(this.sessionManager.getBranch()), run.phase);
+	private evaluate(run: ActiveRun, branch = this.sessionManager.getBranch()): CacheWarmingDecision {
+		return evaluateCacheWarming(run.model, lastPromptTokens(branch), run.phase);
 	}
 }
 

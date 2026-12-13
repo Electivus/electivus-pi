@@ -10,6 +10,7 @@ import type {
 	BetaRawMessageStreamEvent as RawMessageStreamEvent,
 	BetaRefusalStopDetails as RefusalStopDetails,
 } from "@anthropic-ai/sdk/resources/beta/messages/messages.js";
+import { createCacheWarmFetch } from "../cache-warm-fetch.ts";
 import {
 	ANTHROPIC_FEDERATION_RULE_ID_ENV,
 	ANTHROPIC_IDENTITY_TOKEN_FILE_ENV,
@@ -730,6 +731,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			timestamp: Date.now(),
 		};
 
+		const warm = createCacheWarmFetch(options);
 		try {
 			let client: Anthropic;
 			let isOAuth: boolean;
@@ -743,6 +745,10 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			const threadSessionId = compat.supportsMessageThreads ? cacheSessionId : undefined;
 
 			if (options?.client) {
+				if (warm) {
+					warm.vetoed = true;
+					throw new Error("Cannot guard cache warming with a pre-built Anthropic client");
+				}
 				client = options.client;
 				isOAuth = false;
 			} else {
@@ -769,7 +775,8 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 					federation,
 					options?.identity,
 				);
-				client = created.client;
+				// Never retain the request's guard in the shared federation client or its token exchange.
+				client = warm ? created.client.withOptions({ fetch: warm.fetch }) : created.client;
 				isOAuth = created.isOAuthToken;
 			}
 			const claudeCodeToolNames = isOAuth && options?.claudeCodeToolNames !== false;
@@ -780,7 +787,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			};
 			const send = (body: ThreadedParams) =>
 				retryProviderRequest(() => client.beta.messages.create(body, requestOptions).asResponse(), {
-					maxRetries: options?.maxRetries,
+					maxRetries: warm ? 0 : options?.maxRetries,
 					maxRetryDelayMs: options?.maxRetryDelayMs,
 					signal: options?.signal,
 					onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse, model),
@@ -1066,7 +1073,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 			stream.push({ type: "done", reason: output.stopReason, message: output });
 			stream.end();
 		} catch (error) {
-			output.stopReason = options?.signal?.aborted ? "aborted" : "error";
+			output.stopReason = warm?.vetoed || options?.signal?.aborted ? "aborted" : "error";
 			output.errorMessage = error instanceof Error ? withCauseDetail(error) : JSON.stringify(error);
 			stream.push({ type: "error", reason: output.stopReason, error: output });
 			stream.end();

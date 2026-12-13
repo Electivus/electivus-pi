@@ -104,6 +104,21 @@ describe("Anthropic workload identity federation with the SDK", () => {
 		}
 	});
 
+	it("keeps a warm veto out of the shared token exchange and the next request", async () => {
+		const requests: RecordedRequest[] = [];
+		const fetch = createFetch(requests);
+		const canDispatchCacheWarm = vi.fn(() => false);
+		const options = { env: federationEnv, fetch };
+		const warm = await streamAnthropic(anthropicModel, context, { ...options, canDispatchCacheWarm }).result();
+		expect(warm.stopReason).toBe("aborted");
+		expect(requests.map((request) => request.path)).toEqual(["/v1/oauth/token"]);
+
+		const next = await streamAnthropic(anthropicModel, context, options).result();
+		expect(next.stopReason).toBe("stop");
+		expect(requests.map((request) => request.path)).toEqual(["/v1/oauth/token", "/v1/messages"]);
+		expect(canDispatchCacheWarm).toHaveBeenCalledOnce();
+	});
+
 	it("does not run the SDK credential chain for header-owned auth", async () => {
 		for (const [name, value] of Object.entries(federationEnv)) vi.stubEnv(name, value);
 		const requests: RecordedRequest[] = [];

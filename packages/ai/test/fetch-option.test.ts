@@ -1,5 +1,6 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamSimple as streamAnthropic } from "../src/api/anthropic-messages.ts";
+import { streamSimple as streamAnthropic, stream as streamWithClient } from "../src/api/anthropic-messages.ts";
 import { streamSimple as streamAzureOpenAIResponses } from "../src/api/azure-openai-responses.ts";
 import { streamSimple as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
 import { streamSimple as streamGoogleGenerativeAI } from "../src/api/google-generative-ai.ts";
@@ -11,7 +12,7 @@ import { streamSimple as streamOpenAIResponses } from "../src/api/openai-respons
 import { generateImages as generateOpenRouterChatImages } from "../src/api/openrouter-chat-images.ts";
 import { generateImages as generateOpenRouterImages } from "../src/api/openrouter-images.ts";
 import { streamSimple as streamPiMessages } from "../src/api/pi-messages.ts";
-import type { Api, FetchFunction, ImageModel, Model } from "../src/types.ts";
+import type { Api, FetchFunction, ImageModel, Model, SimpleStreamOptions } from "../src/types.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
 
 const context = normalizeContext({
@@ -100,6 +101,98 @@ describe("fetch stream option", () => {
 		expect(custom).toHaveBeenCalledTimes(adapters.length);
 		expect(fallback).not.toHaveBeenCalled();
 		expect(globalThis.fetch).toBe(fallback);
+	});
+
+	it("does not replace or send through a private Anthropic client that cannot guard its fetch", async () => {
+		const { custom, fallback } = mockFetches();
+		const client = new Anthropic({ apiKey: "test-key", fetch: custom });
+		const model = createModel("anthropic-messages");
+		const warm = await streamWithClient(model, context, { client, canDispatchCacheWarm: () => true }).result();
+		expect(warm.stopReason).toBe("aborted");
+		expect(custom).not.toHaveBeenCalled();
+		await streamWithClient(model, context, { client }).result();
+		expect(custom).toHaveBeenCalledOnce();
+		expectOnlyCustomFetch(custom, fallback);
+	});
+
+	describe.each(["openai-completions", "anthropic-messages"] as const)("%s cache warm", (api) => {
+		const run = (options: SimpleStreamOptions) =>
+			api === "openai-completions"
+				? streamOpenAICompletions(createModel(api), context, options).result()
+				: streamAnthropic({ ...createModel(api), baseUrl: "https://upstream.test" }, context, options).result();
+
+		it("never enters fetch or retries after a veto or exception", async () => {
+			const { custom, fallback } = mockFetches();
+			const canDispatchCacheWarm = vi.fn(() => true);
+			canDispatchCacheWarm
+				.mockImplementationOnce(() => {
+					throw new Error("Revoked");
+				})
+				.mockReturnValueOnce(false);
+			for (let i = 0; i < 2; i++) {
+				const result = await run({ apiKey: "test-key", fetch: custom, maxRetries: 1, canDispatchCacheWarm });
+				expect(result.stopReason).toBe("aborted");
+				expect(custom).not.toHaveBeenCalled();
+			}
+			expect(canDispatchCacheWarm).toHaveBeenCalledTimes(2);
+			expect(fallback).not.toHaveBeenCalled();
+		});
+
+		it("forwards a valid warm to the chosen fetch and leaves ordinary turns alone", async () => {
+			const { custom, fallback } = mockFetches();
+			const canDispatchCacheWarm = vi.fn(() => true);
+			const options = { apiKey: "test-key", fetch: custom, canDispatchCacheWarm };
+			const result = await run(options);
+			expect(result.stopReason).toBe("error");
+			expect(result.errorMessage).toContain("upstream rejected request");
+			expect(custom).toHaveBeenCalledOnce();
+			expect(options.fetch).toBe(custom);
+			const [url, init] = custom.mock.calls[0];
+			const request = new Request(url, init);
+			expect(new URL(request.url).pathname).toBe(
+				api === "openai-completions" ? "/v1/chat/completions" : "/v1/messages",
+			);
+			expect(request.method).toBe("POST");
+			expect(init?.signal?.aborted).toBe(false);
+			expect(await request.json()).toMatchObject({ model: "test-model", stream: true });
+			await run({ apiKey: "test-key", fetch: custom });
+			expect(custom).toHaveBeenCalledTimes(2);
+			expect(canDispatchCacheWarm).toHaveBeenCalledOnce();
+			expectOnlyCustomFetch(custom, fallback);
+		});
+
+		it("does not recheck eligibility after a successful send", async () => {
+			const { custom, fallback } = mockFetches();
+			const canDispatchCacheWarm = vi.fn(() => false).mockReturnValueOnce(true);
+			const body =
+				api === "openai-completions"
+					? 'data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+					: 'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n';
+			custom.mockResolvedValueOnce(new Response(body, { headers: { "content-type": "text/event-stream" } }));
+			const result = await run({ apiKey: "test-key", fetch: custom, canDispatchCacheWarm });
+			expect(result.stopReason).toBe("stop");
+			expect(canDispatchCacheWarm).toHaveBeenCalledOnce();
+			expectOnlyCustomFetch(custom, fallback);
+		});
+
+		it("preserves cancellation of an in-flight warm", async () => {
+			const { custom, fallback } = mockFetches();
+			const controller = new AbortController();
+			custom.mockImplementationOnce(async () => {
+				controller.abort();
+				throw controller.signal.reason;
+			});
+			const result = await run({
+				apiKey: "test-key",
+				signal: controller.signal,
+				fetch: custom,
+				canDispatchCacheWarm: () => true,
+			});
+			expect(result.stopReason).toBe("aborted");
+			expect(custom).toHaveBeenCalledOnce();
+			expect(custom.mock.calls[0][1]?.signal?.aborted).toBe(true);
+			expectOnlyCustomFetch(custom, fallback);
+		});
 	});
 
 	it("uses fetch for Mistral, Codex SSE, and pi-messages HTTP requests", async () => {

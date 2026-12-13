@@ -1,10 +1,16 @@
 import { join } from "node:path";
 import { Agent, type AgentMessage, setDefaultStreamFn, type ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
-import { clampThinkingLevel, type Message, type Model, streamSimple } from "@earendil-works/pi-ai/compat";
+import type { Api, ModelsSimpleStreamOptions } from "@earendil-works/pi-ai";
+import {
+	clampThinkingLevel,
+	type Message,
+	type Model,
+	modelsAreEqual,
+	streamSimple,
+} from "@earendil-works/pi-ai/compat";
 import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
-import { AgentSession, markRuntimeStreamFunction } from "./agent-session.ts";
+import { AgentSession, getRequestRoute, markRuntimeStreamFunction } from "./agent-session.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import { CacheWarmer } from "./cache-warmer.ts";
 import { getClientIdentity } from "./client-identity.ts";
@@ -38,7 +44,7 @@ import {
 	createWriteTool,
 	withFileMutationQueue,
 } from "./tools/index.ts";
-import { getBranchSelection } from "./virtual-models.ts";
+import { getBranchSelection, getVirtualModelState } from "./virtual-models.ts";
 
 // Preserve the pre-0.81 fallback for extensions that construct Agent instances
 // or invoke low-level agent loops without supplying streamFn. Agent core remains
@@ -356,20 +362,49 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 					: headers,
 		};
 	};
-	// Warm only requests for the selected model. Requests a virtual selection routed, or that an
-	// extension redirected, may not be repeated by the next request, so warming them could be wasted.
-	const cacheContextIsCurrent = (requestModel: Model<any>) => {
-		const messages = agent.state.messages;
-		return () => {
-			const currentModel = agent.state.model;
-			const currentMessages = agent.state.messages;
+	const cacheContext = (requestModel: Model<Api>, options: ModelsSimpleStreamOptions) => {
+		const route = getRequestRoute(requestModel);
+		const selection = route?.selection ?? requestModel;
+		const prefix = agent.state.messages.slice();
+		const savedLevel = settingsManager.getModelThinkingLevel(requestModel.provider, requestModel.id);
+		const ownsResult = () => {
+			const current = agent.state;
 			return (
-				currentModel.provider === requestModel.provider &&
-				currentModel.id === requestModel.id &&
-				messages.length <= currentMessages.length &&
-				messages.every((message, index) => currentMessages[index] === message)
+				sessionManager.getSessionId() === options.sessionId &&
+				agent.sessionId === options.sessionId &&
+				modelsAreEqual(current.model, selection) &&
+				current.model.api === selection.api &&
+				prefix.every((message, index) => current.messages[index] === message)
 			);
 		};
+		const isCurrent = () => {
+			if (!ownsResult()) return false;
+			if (!route) return true;
+			const current = agent.state;
+			if (current.thinkingLevel !== route.thinkingLevel || agent.transport !== options.transport) return false;
+			if (settingsManager.getModelThinkingLevel(requestModel.provider, requestModel.id) !== savedLevel) return false;
+			if (getVirtualModelState(sessionManager.getBranch(), selection.provider, selection.id) !== route.state)
+				return false;
+
+			// Only replies after the prompt can confirm this route. While streaming there may be none yet.
+			const reply = current.messages.findLast((message) => message.role === "assistant");
+			if (!reply || prefix.includes(reply)) {
+				if (!current.isStreaming) return false;
+			} else if (
+				reply.provider !== requestModel.provider ||
+				reply.model !== requestModel.id ||
+				reply.stopReason === "error" ||
+				reply.stopReason === "aborted"
+			) {
+				return false;
+			}
+			try {
+				return route.canWarmCache?.() === true;
+			} catch {
+				return false;
+			}
+		};
+		return { isCurrent, ownsResult };
 	};
 	const transformProviderPayload = async (payload: unknown) => {
 		const runner = extensionRunnerRef.current;
@@ -417,7 +452,8 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			// shallow-copy the messages array or refresh the model object without changing
 			// the provider request, so top-level object identity is not a valid cache key.
 			if (options?.sessionId === sessionManager.getSessionId()) {
-				cacheWarmer.start({ model, context, options: requestOptions }, cacheContextIsCurrent(model));
+				const { isCurrent, ownsResult } = cacheContext(model, requestOptions);
+				cacheWarmer.start({ model, context, options: requestOptions }, isCurrent, ownsResult);
 			}
 			return modelRuntime.streamSimple(model, context, requestOptions);
 		},

@@ -85,6 +85,28 @@ Returning `previous` for `continuation` and `failed` for `retry` keeps prompt ca
 
 If `route()` throws, or returns a virtual model or a model without credentials, the request ends with an error response.
 
+## Prompt cache warming
+
+Virtual requests do not warm the cache by default. A router with a stable destination can return `canWarmCache` for that request. For example, if `routes` holds the current routing decision for each session:
+
+```typescript
+return {
+  model: route.model,
+  thinkingLevel: route.thinkingLevel,
+  canWarmCache: () => routes.get(sessionId) === route && Date.now() < route.expiresAt,
+};
+```
+
+The callback must be synchronous and side-effect free. Return `true` only while the provider can reproduce the same route with fresh credentials. Invalidate the decision when a reroute is pending or a relevant setting changes. Omit the callback if you cannot establish this without routing again. It is not saved in the transcript.
+
+Pi applies the usual [cache warming policy](settings.md#model-and-thinking) to the physical request. The registered provider and its physical catalog entry must keep the same object identity. Returning a fresh model on every lookup prevents warming even when the IDs match. A refresh reuses the session ID and prompt, not the previous response or resolved credentials. It never calls `route()` or changes the selection.
+
+Pi checks eligibility before the decision, after auth and header hooks, and when the adapter's `onPayload` callback returns from `before_provider_request`. The Chat Completions and Anthropic Messages SDKs still prepare the request asynchronously. Their adapters check again immediately before calling the chosen HTTP `fetch`. A veto stops the refresh without retrying. An injected Anthropic `client` hides its transport, so Pi skips warming rather than replacing that client's `fetch`.
+
+Pi cannot observe later waits inside a custom `fetch` or private transport, such as a WebSocket handshake. After its last wait, the transport must check the abort signal and, when present, call `options.canDispatchCacheWarm()` immediately before sending. Skip the send unless it returns `true`. This synchronous check is specific to one refresh. Do not send it as metadata, retain it, or repeat the payload hook.
+
+Once sent, a successful refresh still counts toward the original session's totals if the route expires before the response. Expiry stops further refreshes. Cancelled or superseded requests and responses from another session or branch do not count.
+
 ## Keep routing state
 
 `route()` can return `state` next to the model. Pi stores it on the session branch and passes it back as `request.state` on later requests. Use it for decisions the transcript does not record, such as classifier results or a routing phase:
