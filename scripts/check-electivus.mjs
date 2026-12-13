@@ -100,8 +100,14 @@ try {
 		join(agent, "extensions/probe.ts"),
 		`import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getNativeClipboard } from "@earendil-works/pi-tui";
 
 export default async function (pi) {
+	// Load the helper without reading or writing the system clipboard.
+	if (["darwin", "win32", "linux"].includes(process.platform) && ["arm64", "x64"].includes(process.arch)) {
+		if (process.platform === "linux") process.env.DISPLAY = ":0";
+		if (!getNativeClipboard()) throw new Error("Missing native TUI helper");
+	}
 	const runtime = await ModelRuntime.create({ modelsPath: null, refreshOnCreate: false });
 	if (runtime.getProvider("google-ai-ultra")) throw new Error("Unexpected official Google client");
 	const faux = fauxProvider({ provider: "local-smoke", models: [{ id: "echo" }] });

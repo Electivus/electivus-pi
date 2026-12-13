@@ -35,6 +35,12 @@ const manifest = {
 	),
 };
 
+function trackedFiles(cwd, patterns) {
+	return execFileSync("git", ["ls-files", "-z", "--", ...patterns], { cwd, encoding: "utf8" })
+		.split("\0")
+		.filter(Boolean);
+}
+
 const stage = mkdtempSync(join(tmpdir(), "electivus-pi-pack-"));
 try {
 	writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
@@ -45,25 +51,18 @@ try {
 
 	// Only tracked resources: no user files, nested node_modules, stale builds or source maps.
 	const source = join(root, "packages/coding-agent");
-	const files = execFileSync(
-		"git",
-		[
-			"ls-files",
-			"-z",
-			"--",
-			"docs",
-			"examples",
-			"schemas",
-			":!examples/extensions/overlay-qa-tests.ts",
-			":!examples/extensions/doom-overlay",
-			"src/modes/interactive/theme/*.json",
-			"src/modes/interactive/assets/*.png",
-			"src/core/export-html/template.*",
-			"src/core/export-html/vendor/*.js",
-		],
-		{ cwd: source, encoding: "utf8" },
-	);
-	for (const file of files.split("\0").filter(Boolean)) {
+	const files = trackedFiles(source, [
+		"docs",
+		"examples",
+		"schemas",
+		":!examples/extensions/overlay-qa-tests.ts",
+		":!examples/extensions/doom-overlay",
+		"src/modes/interactive/theme/*.json",
+		"src/modes/interactive/assets/*.png",
+		"src/core/export-html/template.*",
+		"src/core/export-html/vendor/*.js",
+	]);
+	for (const file of files) {
 		const target = join(stage, file.replace(/^src\//, "dist/"));
 		mkdirSync(dirname(target), { recursive: true });
 		if (file.endsWith(".md")) {
@@ -73,6 +72,13 @@ try {
 		} else {
 			copyFileSync(join(source, file), target);
 		}
+	}
+	// The bundled TUI resolves native helpers relative to dist/bundle/chunks.
+	const tui = join(root, "packages/tui");
+	for (const file of trackedFiles(tui, ["native/*/prebuilds/*/*.node"])) {
+		const target = join(stage, "dist/bundle", file);
+		mkdirSync(dirname(target), { recursive: true });
+		copyFileSync(join(tui, file), target);
 	}
 	copyFileSync(join(root, "LICENSE"), join(stage, "LICENSE"));
 	for (const file of ["README.md", "CHANGELOG.md"]) copyFileSync(join(root, "electivus", file), join(stage, file));

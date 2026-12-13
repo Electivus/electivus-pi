@@ -28,7 +28,7 @@ git status --short
 git rev-parse HEAD
 ```
 
-The pack command builds offline, stages the CLI with its own private manifest in a temporary directory and runs only `npm pack --offline --ignore-scripts`. The check installs the archive with lifecycle scripts disabled under a disposable prefix and HOME. npm can download dependencies. It checks coexistence with a `pi` stand-in, inherited environment overrides, update refusal, extension imports, a synthetic session and the codemode worker against a loopback server. Verify the interactive header and a local extension on each platform you intend to support. Do not claim support from a cross-build.
+The pack command builds offline, stages the CLI with its own private manifest in a temporary directory and runs only `npm pack --offline --ignore-scripts`. The check installs the archive with lifecycle scripts disabled under a disposable prefix and HOME. npm can download dependencies. It checks coexistence with a `pi` stand-in, inherited environment overrides, update refusal, extension imports, native TUI helper loading on supported hosts, a synthetic session and the codemode worker against a loopback server. Verify the interactive header and a local extension on each platform you intend to support. Do not claim support from a cross-build.
 
 Inspect the actual output in `.artifacts/electivus/`. For this preview:
 
@@ -42,7 +42,7 @@ tar -xOf "$archive" package/README.md
 tar -xOf "$archive" package/LICENSE
 ```
 
-Confirm the single executable, fork URLs and upstream attribution. Review bundled notices, external dependency pins and archive contents for unexpected files or machine-specific data. Follow [the install guide](README.md) from a clean directory. Record the exact fork commit, upstream commit and version, catalog digest, Node/npm versions, checksums and tested platforms.
+Confirm the single CLI entry, fork URLs and upstream attribution. Compare the bundled `dist/bundle/native` helpers with the tracked `packages/tui/native` prebuilds for macOS, Windows and Linux (arm64 and x64). Review bundled notices, external dependency pins and archive contents for unexpected files or machine-specific data. Follow [the install guide](README.md) from a clean directory. Record the exact fork commit, upstream commit and version, catalog digest, Node/npm versions, checksums and tested platforms.
 
 ## Future releases require separate approval
 
