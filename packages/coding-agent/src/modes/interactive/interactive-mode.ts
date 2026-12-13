@@ -61,6 +61,8 @@ import {
 	APP_TITLE,
 	CONFIG_DIR_NAME,
 	detectInstallChange,
+	FORK,
+	FORK_NOTICE,
 	getAgentDir,
 	getAuthPath,
 	getDebugLogPath,
@@ -1181,9 +1183,12 @@ export class InteractiveMode {
 			// Built on demand so the header follows theme changes. The logo's first line carries the version,
 			// its second line the first line of key hints. Terminals that cannot render the logo get a
 			// "Pi vX" line instead, with the key hints below it.
-			const showLogo = supportsPiLogo();
+			const showLogo = !FORK && supportsPiLogo();
 			const withLogo = (hints: string) => {
-				if (!showLogo) return `${piWordmark()} ${theme.fg("dim", `v${this.version}`)}\n${hints}`;
+				if (!showLogo) {
+					const title = FORK_NOTICE ? theme.bold(FORK_NOTICE) : piWordmark();
+					return `${title} ${theme.fg("dim", `v${this.version}`)}\n${hints}`;
+				}
 				const [top, bottom] = piLogoLines();
 				return `${top} ${theme.fg("dim", `v${this.version}`)}\n${bottom} ${hints}`;
 			};
@@ -1230,7 +1235,12 @@ export class InteractiveMode {
 					`Press ${keyText("app.tools.expand")} to show full startup help${showDetails ? " and loaded resources" : ""}.`,
 				);
 			const onboarding = () =>
-				theme.fg("dim", `Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.`);
+				theme.fg(
+					"dim",
+					FORK
+						? `Documentation and support: ${FORK.homepage}`
+						: "Pi can explain its own features and look up its docs. Ask it how to use or extend Pi.",
+				);
 			const header = new BuiltInHeader(
 				() => `${withLogo(compactInstructions())}\n${compactOnboarding()}\n\n${onboarding()}`,
 				() => `${withLogo(expandedInstructions())}\n\n${onboarding()}`,
@@ -2404,7 +2414,9 @@ export class InteractiveMode {
 	}
 
 	private crashReportInstructions(): string {
-		const resume = this.session.sessionFile ? `run \`${APP_NAME} -r\` to resume the session, then` : "start pi and";
+		const resume = this.session.sessionFile
+			? `run \`${APP_NAME} -r\` to resume the session, then`
+			: `start ${APP_NAME} and`;
 		return `To report this crash: ${resume} run /bug. The crash details are attached automatically.`;
 	}
 
@@ -2414,7 +2426,12 @@ export class InteractiveMode {
 		this.chatContainer.addChild(
 			new ThemedText(
 				() =>
-					theme.fg("muted", `If this looks like a ${APP_NAME} bug, use /bug to send a report to the developers.`),
+					theme.fg(
+						"muted",
+						FORK
+							? `Report ${FORK.title} issues at ${FORK.homepage}/issues. Use /bug to export diagnostics locally.`
+							: `If this looks like a ${APP_NAME} bug, use /bug to send a report to the developers.`,
+					),
 				this.outputPad,
 				0,
 			),
@@ -4542,7 +4559,7 @@ export class InteractiveMode {
 				() =>
 					theme.fg(
 						"warning",
-						`This project is not trusted. Project ${CONFIG_DIR_NAME} resources and packages are ignored. Use /trust to save a trust decision, then restart pi.`,
+						`This project is not trusted. Project ${CONFIG_DIR_NAME} resources and packages are ignored. Use /trust to save a trust decision, then restart ${APP_NAME}.`,
 					),
 				1,
 				0,

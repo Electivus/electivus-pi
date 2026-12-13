@@ -28,6 +28,10 @@ export const isBunRuntime = !!process.versions.bun;
 declare const PI_BUNDLED_NODE: boolean;
 export const isBundledNode = typeof PI_BUNDLED_NODE !== "undefined" && PI_BUNDLED_NODE;
 
+// The packaged CLI must not resolve the official installation via an inherited PI_PACKAGE_DIR.
+declare const PI_ELECTIVUS: boolean;
+const isElectivus = typeof PI_ELECTIVUS !== "undefined" && PI_ELECTIVUS;
+
 // =============================================================================
 // Install Method Detection
 // =============================================================================
@@ -417,7 +421,7 @@ export function findNodePackageDir(startDir: string): string {
 
 export function getPackageDir(): string {
 	// Allow override via environment variable (useful for Nix/Guix where store paths tokenize poorly)
-	const envDir = process.env.PI_PACKAGE_DIR;
+	const envDir = isElectivus ? undefined : process.env.PI_PACKAGE_DIR;
 	if (envDir) {
 		return normalizePath(envDir);
 	}
@@ -584,6 +588,12 @@ interface PackageJson {
 	piConfig?: {
 		name?: string;
 		configDir?: string;
+		fork?: {
+			title: string;
+			homepage: string;
+			upstream: string;
+			upstreamVersion: string;
+		};
 	};
 }
 
@@ -599,16 +609,23 @@ try {
 	if (err.code !== "ENOENT") throw e;
 }
 
+export const FORK = isElectivus ? pkg.piConfig?.fork : undefined;
+if (isElectivus && (!FORK || !pkg.name || !pkg.version || !pkg.piConfig?.name || !pkg.piConfig.configDir)) {
+	throw new Error("Missing Electivus Pi distribution metadata. Reinstall the fork from its verified archive.");
+}
 const piConfigName: string | undefined = pkg.piConfig?.name;
 export const PACKAGE_NAME: string = pkg.name || "@earendil-works/pi-coding-agent";
 export const APP_NAME: string = piConfigName || "pi";
-export const APP_TITLE: string = piConfigName ? APP_NAME : "π";
+export const APP_TITLE: string = FORK?.title ?? (piConfigName ? APP_NAME : "π");
 export const CONFIG_DIR_NAME: string = pkg.piConfig?.configDir || ".pi";
 export const VERSION: string = pkg.version || "0.0.0";
 
-// e.g., PI_CODING_AGENT_DIR or TAU_CODING_AGENT_DIR
-export const ENV_AGENT_DIR = `${APP_NAME.toUpperCase()}_CODING_AGENT_DIR`;
-export const ENV_SESSION_DIR = `${APP_NAME.toUpperCase()}_CODING_AGENT_SESSION_DIR`;
+export const FORK_NOTICE = FORK ? `${FORK.title} — unofficial fork of ${FORK.upstream}` : undefined;
+export const CLI_VERSION = FORK ? `${FORK_NOTICE} v${VERSION} (${FORK.homepage})` : VERSION;
+
+const envPrefix = FORK ? APP_NAME.toUpperCase().replaceAll("-", "_") : APP_NAME.toUpperCase();
+export const ENV_AGENT_DIR = `${envPrefix}_CODING_AGENT_DIR`;
+export const ENV_SESSION_DIR = `${envPrefix}_CODING_AGENT_SESSION_DIR`;
 
 export function expandTildePath(path: string): string {
 	return normalizePath(path);

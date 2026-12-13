@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,8 @@ const repoRoot = resolve(scriptDir, "..");
 const codingAgentDir = join(repoRoot, "packages", "coding-agent");
 const aiDistDir = join(repoRoot, "packages", "ai", "dist");
 const codingAgentDistDir = join(codingAgentDir, "dist");
-const bundleDir = join(codingAgentDistDir, "bundle");
+const electivusDir = process.argv[2] === "--electivus" ? resolve(process.argv[3]) : undefined;
+const bundleDir = electivusDir ? join(electivusDir, "dist/bundle") : join(codingAgentDistDir, "bundle");
 const banner = {
 	js: 'import { createRequire as __piCreateRequire } from "node:module"; const require = __piCreateRequire(import.meta.url);',
 };
@@ -80,10 +81,10 @@ function commonBuildOptions() {
 		absWorkingDir: repoRoot,
 		banner,
 		bundle: true,
-		define: { PI_BUNDLED_NODE: "true" },
+		define: { PI_BUNDLED_NODE: "true", PI_ELECTIVUS: String(Boolean(electivusDir)) },
 		external: ["@silvia-odwyer/photon-node"],
 		format: "esm",
-		legalComments: "none",
+		legalComments: electivusDir ? "eof" : "none",
 		logLevel: "warning",
 		metafile: true,
 		minifySyntax: true,
@@ -151,7 +152,7 @@ for (const entry of [
 	}
 }
 
-rmSync(bundleDir, { force: true, recursive: true });
+if (!electivusDir) rmSync(bundleDir, { force: true, recursive: true });
 mkdirSync(bundleDir, { recursive: true });
 
 const mainResult = await build({
@@ -245,6 +246,27 @@ if (dirname(configOutput) !== dirname(bedrockLoaderOutput)) {
 
 const metafiles = [mainResult.metafile, lazyResult.metafile, codemodeWorkerResult.metafile];
 validateExternalImports(metafiles);
+if (electivusDir) {
+	const dependencies = new Set();
+	for (const { inputs } of metafiles) {
+		for (const path of Object.keys(inputs)) {
+			const match = path.match(/^(.*\bnode_modules\/(?:@[^/]+\/)?[^/]+)\//);
+			if (match) dependencies.add(match[1]);
+		}
+	}
+	const notices = [];
+	for (const directory of [...dependencies].sort()) {
+		const root = resolve(repoRoot, directory);
+		const { name, version, license } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+		notices.push(`${name} ${version} (${license})`);
+		for (const file of readdirSync(root, { withFileTypes: true })) {
+			if (file.isFile() && /^(license|licence|notice|copying)(\b|_)/i.test(file.name)) {
+				notices.push(readFileSync(join(root, file.name), "utf8"));
+			}
+		}
+	}
+	writeFileSync(join(electivusDir, "THIRD_PARTY_NOTICES.txt"), notices.join("\n\n"));
+}
 const cliLauncher = `#!/usr/bin/env node
 import { createRequire, enableCompileCache } from "node:module";
 
