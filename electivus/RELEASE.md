@@ -10,7 +10,11 @@ Sync deliberately: review upstream changes in a fork PR, update `upstreamCommit`
 
 ## Build and verify
 
-Use a clean, reviewed Git checkout with Node.js 22.19+ and npm. The example pins a public model catalog compatible with this base. Verify its bytes **before** hydrating the ignored model data. The older Nix pin is missing models used by this checkout.
+The installed CLI requires Node.js 22.19 or newer. To reproduce the workflow locally, use Node.js 26.13.1 with npm 11.20.0. [`npm stage`](https://docs.npmjs.com/staged-publishing) requires npm 11.15.0 or newer, even for an offline dry run.
+
+Start at the root of a clean, reviewed Git checkout. The release tests require Bash, `jq`, `shasum` and `tar`. Install `curl` to download the catalog.
+
+The example pins a public model catalog compatible with this base. Verify its bytes **before** hydrating the ignored model data. The older Nix pin is missing models used by this checkout.
 
 ```sh
 set -eu
@@ -60,7 +64,7 @@ The [preview workflow](../.github/workflows/publish-electivus-pi.yml) runs only 
 3. With separate release approval, dispatch with the same version and `stage` on. Before approving the environment, check **that run's** commit, artifact and SHA-512 in the summary. Only the stage job can request an OIDC token. It verifies the same tarball without a checkout or rebuild, then submits it to the public npm registry with provenance and tag `preview`. It never sets `latest`.
 4. A maintainer must [review the staged package](https://docs.npmjs.com/staged-publishing) separately. Compare the downloaded tarball's SHA-512, version and tag with that run before any 2FA approval. Check the staged and published versions before retrying an interrupted submission. Reruns cannot stage again.
 
-To reproduce the preview locally, use the same clean checkout, dependencies and pinned catalog as above. These explicit commands omit `private` only in `.artifacts/electivus-preview/` and do not submit anything.
+Run the local preview rehearsal from the root of the same checkout with the dependencies and pinned catalog above. These explicit commands omit `private` only in `.artifacts/electivus-preview/` and do not submit anything.
 
 ```sh
 npm run pack:electivus -- --preview 0.1.0-preview.1
