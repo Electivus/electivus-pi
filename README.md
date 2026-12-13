@@ -2,7 +2,7 @@
 
 This is an independent distribution, not an official or endorsed release of [Pi](https://github.com/earendil-works/pi). Use [Electivus installation instructions](electivus/README.md) for `electivus-pi`, [release preparation](electivus/RELEASE.md) for local builds, and [Electivus issues](https://github.com/Electivus/electivus-pi/issues) for support. `@electivus/pi` is a proposed npm name. We have not published it or confirmed scope rights.
 
-For **official Pi**, use [pi.dev](https://pi.dev) or [upstream downloads](https://github.com/earendil-works/pi/releases). The logo, badges and documentation below describe upstream Pi. Its installers, `pi` command and updates do **not** install Electivus Pi.
+For **official Pi**, use [pi.dev](https://pi.dev) or [upstream downloads](https://github.com/earendil-works/pi/releases). The logo, npm badge and installation examples below describe upstream Pi. Its installers, `pi` command and updates do **not** install Electivus Pi.
 
 ---
 
@@ -12,7 +12,7 @@ For **official Pi**, use [pi.dev](https://pi.dev) or [upstream downloads](https:
   </a>
 </p>
 <p align="center">
-  <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
+  <a href="https://github.com/Electivus/electivus-pi/issues">Electivus Pi support</a>
   <a href="https://www.npmjs.com/package/@earendil-works/pi-coding-agent"><img alt="npm" src="https://img.shields.io/npm/v/@earendil-works/pi-coding-agent?style=flat-square" /></a>
 </p>
 
