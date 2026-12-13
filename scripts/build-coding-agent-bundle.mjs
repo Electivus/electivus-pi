@@ -259,10 +259,24 @@ if (electivusDir) {
 		const root = resolve(repoRoot, directory);
 		const { name, version, license } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 		notices.push(`${name} ${version} (${license})`);
-		for (const file of readdirSync(root, { withFileTypes: true })) {
-			if (file.isFile() && /^(license|licence|notice|copying)(\b|_)/i.test(file.name)) {
-				notices.push(readFileSync(join(root, file.name), "utf8"));
-			}
+		const files = readdirSync(root, { withFileTypes: true }).filter(
+			(file) => file.isFile() && /^(license|licence|notice|copying)(\b|_)/i.test(file.name),
+		);
+		for (const file of files) notices.push(readFileSync(join(root, file.name), "utf8"));
+		if (files.length) continue;
+
+		if (name === "data-uri-to-buffer" && version === "4.0.1") {
+			const readme = readFileSync(join(root, "README.md"), "utf8");
+			const text = readme.match(/^\(The MIT License\)[\s\S]+?OTHER DEALINGS IN THE SOFTWARE\.$/m)?.[0];
+			if (!text) throw new Error("Missing data-uri-to-buffer license in README.md");
+			notices.push(text);
+		} else if (name.startsWith("@aws-sdk/") && license === "Apache-2.0") {
+			notices.push(readFileSync(join(repoRoot, "node_modules/@aws-sdk/core/LICENSE"), "utf8"));
+		} else {
+			// Versioned supplements cover packages that ship no license file. Review new omissions before packing.
+			const supplement = join(repoRoot, "electivus/THIRD_PARTY_NOTICES", `${name}-${version}.txt`);
+			if (!existsSync(supplement)) throw new Error(`Missing bundled notice for ${name}@${version}`);
+			notices.push(readFileSync(supplement, "utf8"));
 		}
 	}
 	writeFileSync(join(electivusDir, "THIRD_PARTY_NOTICES.txt"), notices.join("\n\n"));

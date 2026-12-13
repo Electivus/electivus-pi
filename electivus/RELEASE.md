@@ -28,7 +28,13 @@ git status --short
 git rev-parse HEAD
 ```
 
-The pack command builds offline, stages the CLI with its own private manifest in a temporary directory and runs only `npm pack --offline --ignore-scripts`. The check installs the archive with lifecycle scripts disabled under a disposable prefix and HOME. npm can download dependencies. It checks coexistence with a `pi` stand-in, inherited environment overrides, update refusal, extension imports, native TUI helper loading on supported hosts, a synthetic session and the codemode worker against a loopback server. Verify the interactive header and a local extension on each platform you intend to support. Do not claim support from a cross-build.
+The pack command builds offline, stages the CLI with its own private manifest in a temporary directory and runs only `npm pack --offline --ignore-scripts`. The check installs the archive with lifecycle scripts disabled under a disposable prefix and HOME. npm can download dependencies. It checks coexistence with a `pi` stand-in, inherited environment overrides, notices, update refusal, extension imports, native TUI helper loading on supported hosts, a synthetic session and the codemode worker against a loopback server. It also checks the installed dynamic-resources example over RPC, command hints and the catalog revision selected from a captured request without contacting a provider or pi.dev. Verify the interactive header and a local extension on each platform you intend to support. Do not claim support from a cross-build.
+
+The bundle collects license and notice files from esbuild's dependency list. For packages without a license file, review the following sources when updating dependencies:
+
+- `data-uri-to-buffer@4.0.1` carries the full MIT notice in its installed README. The archive check compares the entire section.
+- AWS SDK modules without a license file share the Apache 2.0 text from `@aws-sdk/core`.
+- [standardwebhooks@1.1.1](https://github.com/standard-webhooks/standard-webhooks/blob/b4d2c14fc5b4ccff3ff271e3b087dff812254c59/libraries/LICENSE) uses the repository's library license. [proxy-agent-negotiate@1.1.0](https://github.com/TooTallNate/proxy-agents/blob/b7e5f7ccce1a3ac5b339cc4c587974e8989cbc16/packages/negotiate/package.json) declares its author and MIT license but supplies no copyright line. [The supplements](THIRD_PARTY_NOTICES/) preserve the library license and the declared author with the [project's MIT terms](https://github.com/TooTallNate/proxy-agents/blob/b7e5f7ccce1a3ac5b339cc4c587974e8989cbc16/packages/https-proxy-agent/LICENSE), respectively.
 
 Inspect the actual output in `.artifacts/electivus/`. For this preview:
 
