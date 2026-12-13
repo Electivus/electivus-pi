@@ -1,5 +1,6 @@
-import type { Model, Provider } from "@earendil-works/pi-ai";
+import type { Model, Provider, StreamOptions } from "@earendil-works/pi-ai";
 import { stream, streamSimple } from "@earendil-works/pi-ai/api/anthropic-messages";
+import { buildBaseOptions } from "@earendil-works/pi-ai/api/simple-options";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import type { ExtensionFactory } from "../src/core/extensions/types.ts";
@@ -39,11 +40,19 @@ function reply(tokens: number): Response {
 	});
 }
 
-async function setup(pause: "payload" | "response", tokens = 100_000) {
+async function setup(pause: "payload" | "transport" | "response", tokens = 100_000) {
 	const gate = Promise.withResolvers<void>();
 	const sent: unknown[] = [];
-	const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
-		sent.push(await new Request(input, init).json());
+	const checks: Array<boolean | undefined> = [];
+	const requests: StreamOptions[] = [];
+	const fetch = vi.fn(async (request: Request, canDispatch?: () => boolean) => {
+		const payload: unknown = await request.json();
+		if (sent.length === 1 && pause === "transport") await gate.promise;
+		const allowed = canDispatch?.();
+		checks.push(allowed);
+		if (allowed === false) throw new Error("Replay no longer eligible");
+		request.signal.throwIfAborted();
+		sent.push(payload);
 		if (sent.length === 2 && pause === "response") await gate.promise;
 		return reply(tokens);
 	});
@@ -58,14 +67,24 @@ async function setup(pause: "payload" | "response", tokens = 100_000) {
 		auth: { apiKey: { name: "Test", resolve: async () => ({ auth: { apiKey: "test" } }) } },
 		getModels: () => [target],
 		stream,
-		streamSimple: (model, context, options) => streamSimple(model, context, { ...options, fetch }),
+		streamSimple(model, context, options) {
+			const base = buildBaseOptions(model, context, options);
+			requests.push(base);
+			return streamSimple(model, context, {
+				...options,
+				fetch: (input, init) => fetch(new Request(input, init), base.canDispatchCacheWarm),
+			});
+		},
 	};
 	runtime.registerNativeProvider(provider);
-	const decision = { expires: Infinity, valid: true };
+	const decision = { expires: Infinity, valid: true, throws: false };
 	const route = vi.fn(() => ({
 		model: target,
 		thinkingLevel: "off" as const,
-		canWarmCache: () => decision.valid && Date.now() < decision.expires,
+		canWarmCache: () => {
+			if (decision.throws) throw new Error("Route unavailable");
+			return decision.valid && Date.now() < decision.expires;
+		},
 	}));
 	runtime.registerVirtualModel({ id: "auto", name: "Auto", provider: "router", route });
 	await runtime.refresh({ allowNetwork: false });
@@ -101,7 +120,7 @@ async function setup(pause: "payload" | "response", tokens = 100_000) {
 	expect(hook).toHaveBeenCalledTimes(2);
 	expect(fetch).toHaveBeenCalledTimes(pause === "payload" ? 1 : 2);
 	expect(policy).toHaveBeenCalledOnce();
-	return { session, manager, before, decision, fetch, sent, events, route, gate, policy };
+	return { session, manager, before, decision, fetch, sent, checks, requests, events, route, gate, policy, hook };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -129,6 +148,67 @@ describe("native cache warming dispatch", () => {
 		expect(policy).toHaveBeenCalledOnce();
 		expect(events).toHaveLength(0);
 		expect(session.cacheWarmingStatus?.state).toBe("inactive");
+	});
+
+	it.each(["renewal", "reroute", "exception", "deadline", "cancellation", "branch"])(
+		"lets a transport recheck after its own wait: %s",
+		async (cause) => {
+			const { gate, decision, session, checks, sent, route, policy, events, manager, hook } =
+				await setup("transport");
+			expect(sent).toHaveLength(1);
+			if (cause === "renewal") await vi.advanceTimersByTimeAsync(1000);
+			if (cause === "reroute") decision.valid = false;
+			if (cause === "exception") decision.throws = true;
+			if (cause === "deadline") {
+				decision.expires = Infinity;
+				await vi.advanceTimersByTimeAsync(15_001);
+			}
+			if (cause === "cancellation") await session.setModel(target);
+			if (cause === "branch") manager.branch(manager.getBranch().at(-2)!.id);
+			gate.resolve();
+			await vi.advanceTimersByTimeAsync(300_000);
+			expect(sent).toHaveLength(1);
+			expect(checks).toEqual([undefined, false]);
+			expect(route).toHaveBeenCalledOnce();
+			expect(policy).toHaveBeenCalledOnce();
+			expect(hook).toHaveBeenCalledTimes(2);
+			expect(events).toHaveLength(0);
+			expect(session.cacheWarmingStatus?.state).toBe("inactive");
+		},
+	);
+
+	it("lets a provider query eligibility without cancelling or completing the replay", async () => {
+		const { requests, gate, decision, sent, session, events, policy } = await setup("transport");
+		const { canDispatchCacheWarm, signal } = requests[1];
+		const timers = vi.getTimerCount();
+		expect(canDispatchCacheWarm?.()).toBe(true);
+		decision.valid = false;
+		expect(canDispatchCacheWarm?.()).toBe(false);
+		expect(canDispatchCacheWarm?.()).toBe(false);
+		expect(signal?.aborted).toBe(false);
+		expect(vi.getTimerCount()).toBe(timers);
+		expect(sent).toHaveLength(1);
+		expect(events).toHaveLength(0);
+		expect(policy).toHaveBeenCalledOnce();
+		gate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(session.cacheWarmingStatus?.state).toBe("inactive");
+		expect(sent).toHaveLength(1);
+	});
+
+	it("exposes a synchronous guard only for the warm, not for the next real turn", async () => {
+		const { gate, checks, requests, session, sent, route, events, hook } = await setup("transport");
+		gate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(events).toHaveLength(1);
+		expect(requests[1].canDispatchCacheWarm?.()).toBe(false);
+		await session.prompt("next");
+		expect(checks).toEqual([undefined, true, undefined]);
+		expect(requests[0]).not.toHaveProperty("canDispatchCacheWarm");
+		expect(requests[2]).not.toHaveProperty("canDispatchCacheWarm");
+		expect(sent).toHaveLength(3);
+		expect(route).toHaveBeenCalledTimes(2);
+		expect(hook).toHaveBeenCalledTimes(3);
 	});
 
 	it("passes the hook's replacement to a still valid replay", async () => {

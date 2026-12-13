@@ -65,6 +65,7 @@ export function buildBaseOptions(
 		cacheRetention: options?.cacheRetention,
 		sessionId: options?.sessionId,
 		disableContinuation: options?.disableContinuation,
+		...(options?.canDispatchCacheWarm && { canDispatchCacheWarm: options.canDispatchCacheWarm }),
 		headers: options?.headers,
 		identity: options?.identity,
 		onPayload: options?.onPayload,

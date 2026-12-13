@@ -273,6 +273,12 @@ export interface StreamOptions extends ProviderRequestOptions<Model<Api>> {
 	 */
 	disableContinuation?: boolean;
 	/**
+	 * Present on native cache refreshes only. A transport that waits after onPayload must
+	 * check this synchronous predicate and the abort signal immediately before sending.
+	 * Do not serialize it, retain it beyond the request, or use it to discard a response.
+	 */
+	canDispatchCacheWarm?: () => boolean;
+	/**
 	 * WebSocket connect timeout in milliseconds for providers that support
 	 * WebSocket transports. This covers the connection/open handshake only;
 	 * stream idleness after connection uses timeoutMs.

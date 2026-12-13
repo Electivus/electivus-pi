@@ -362,17 +362,25 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 					: headers,
 		};
 	};
-	const cacheContextIsCurrent = (requestModel: Model<Api>, options: ModelsSimpleStreamOptions) => {
+	const cacheContext = (requestModel: Model<Api>, options: ModelsSimpleStreamOptions) => {
 		const route = getRequestRoute(requestModel);
 		const selection = route?.selection ?? requestModel;
 		const prefix = agent.state.messages.slice();
 		const savedLevel = settingsManager.getModelThinkingLevel(requestModel.provider, requestModel.id);
-		return () => {
+		const ownsResult = () => {
 			const current = agent.state;
-			if (sessionManager.getSessionId() !== options.sessionId || agent.sessionId !== options.sessionId) return false;
-			if (!modelsAreEqual(current.model, selection) || current.model.api !== selection.api) return false;
-			if (!prefix.every((message, index) => current.messages[index] === message)) return false;
+			return (
+				sessionManager.getSessionId() === options.sessionId &&
+				agent.sessionId === options.sessionId &&
+				modelsAreEqual(current.model, selection) &&
+				current.model.api === selection.api &&
+				prefix.every((message, index) => current.messages[index] === message)
+			);
+		};
+		const isCurrent = () => {
+			if (!ownsResult()) return false;
 			if (!route) return true;
+			const current = agent.state;
 			if (current.thinkingLevel !== route.thinkingLevel || agent.transport !== options.transport) return false;
 			if (settingsManager.getModelThinkingLevel(requestModel.provider, requestModel.id) !== savedLevel) return false;
 			if (getVirtualModelState(sessionManager.getBranch(), selection.provider, selection.id) !== route.state)
@@ -396,6 +404,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 				return false;
 			}
 		};
+		return { isCurrent, ownsResult };
 	};
 	const transformProviderPayload = async (payload: unknown) => {
 		const runner = extensionRunnerRef.current;
@@ -443,10 +452,8 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			// shallow-copy the messages array or refresh the model object without changing
 			// the provider request, so top-level object identity is not a valid cache key.
 			if (options?.sessionId === sessionManager.getSessionId()) {
-				cacheWarmer.start(
-					{ model, context, options: requestOptions },
-					cacheContextIsCurrent(model, requestOptions),
-				);
+				const { isCurrent, ownsResult } = cacheContext(model, requestOptions);
+				cacheWarmer.start({ model, context, options: requestOptions }, isCurrent, ownsResult);
 			}
 			return modelRuntime.streamSimple(model, context, requestOptions);
 		},

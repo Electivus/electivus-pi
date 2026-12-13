@@ -66,8 +66,9 @@ export interface CacheWarmRequest {
 }
 
 interface ActiveRun extends CacheWarmRequest {
-	/** False once the session's model or messages no longer match the request. */
+	/** The route can expire while a valid request is already in flight. */
 	isCurrent: () => boolean;
+	ownsResult: () => boolean;
 	ttlMs: number;
 	delayMs: number;
 	/** Latest safe time to send this refresh, leaving half the original expiry margin. */
@@ -129,7 +130,7 @@ export class CacheWarmer {
 	}
 
 	/** Keep the prompt cache entry written by `request` warm while `isCurrent` holds. */
-	start(request: CacheWarmRequest, isCurrent: () => boolean): void {
+	start(request: CacheWarmRequest, isCurrent: () => boolean, ownsResult = isCurrent): void {
 		this.clearRun();
 		const mode = this.getMode();
 		if (mode === "off") {
@@ -163,6 +164,7 @@ export class CacheWarmer {
 		}
 		this.run = {
 			...request,
+			ownsResult,
 			isCurrent: () => isCurrent() && getPromptCacheTtlMs(request.model, request.options) === ttlMs,
 			ttlMs,
 			delayMs,
@@ -235,8 +237,9 @@ export class CacheWarmer {
 	private async refresh(run: ActiveRun): Promise<void> {
 		run.timer = undefined;
 		if (!this.validateRun(run)) return;
-		if (this.refreshDeadlineMissed(run)) return;
-		const decision = this.evaluate(run);
+		const branch = this.sessionManager.getBranch();
+		const leaf = branch.at(-1);
+		const decision = this.evaluate(run, branch);
 		const { warmCost, missCost, continuationProbability } = decision;
 		let action = decision.action;
 		try {
@@ -250,7 +253,7 @@ export class CacheWarmer {
 		} catch {
 			// Extension failures fall back to pi's own decision.
 		}
-		if (!this.validateRun(run) || this.refreshDeadlineMissed(run)) return;
+		if (!this.validateRun(run, leaf)) return;
 		const extensionOverride = action !== decision.action;
 		if (action === "stop") {
 			const reason = extensionOverride
@@ -263,16 +266,17 @@ export class CacheWarmer {
 		}
 
 		run.extensionOverride = extensionOverride;
+		const options = getCacheWarmingRequestOptions(run.options, run.controller.signal);
+		let inFlight = true;
+		options.canDispatchCacheWarm = () => inFlight && this.run === run && !this.dispatchStopReason(run, leaf);
 		try {
-			const message = await this.models
-				.streamSimple(
-					run.model,
-					run.context,
-					getCacheWarmingRequestOptions(run.options, run.controller.signal),
-					() => this.validateRun(run) && !this.refreshDeadlineMissed(run),
-				)
-				.result();
-			if (!this.validateRun(run)) return;
+			const message = await this.models.streamSimple(run.model, run.context, options).result();
+			if (this.run !== run) return;
+			// Expiry prevents another send, not accounting for one that already succeeded.
+			if (!run.ownsResult() || !this.onBranch(leaf)) {
+				this.stop("conversation context changed");
+				return;
+			}
 			if (message.stopReason !== "error" && message.stopReason !== "aborted") {
 				const entry = this.sessionManager.appendUsage(
 					"cache_warm",
@@ -285,19 +289,27 @@ export class CacheWarmer {
 			}
 		} catch {
 			// Cache warming is best-effort and must not affect the active agent run.
+		} finally {
+			inFlight = false;
 		}
-		if (this.run === run) this.schedule(run);
+		if (this.validateRun(run, leaf)) this.schedule(run);
 	}
 
-	private refreshDeadlineMissed(run: ActiveRun): boolean {
-		if (Date.now() <= run.refreshDeadlineAt) return false;
-		this.stop("cache refresh deadline missed");
-		return true;
+	private onBranch(leaf: SessionEntry | undefined): boolean {
+		return !leaf || this.sessionManager.getBranch().includes(leaf);
 	}
 
-	private validateRun(run: ActiveRun): boolean {
+	private dispatchStopReason(run: ActiveRun, leaf?: SessionEntry): string | undefined {
+		const reason = this.getModeStopReason(run);
+		if (reason) return reason;
+		if (!run.isCurrent() || !this.onBranch(leaf)) return "conversation context changed";
+		if (Date.now() > run.refreshDeadlineAt) return "cache refresh deadline missed";
+		return undefined;
+	}
+
+	private validateRun(run: ActiveRun, leaf?: SessionEntry): boolean {
 		if (this.run !== run) return false;
-		const reason = this.getModeStopReason(run) ?? (!run.isCurrent() ? "conversation context changed" : undefined);
+		const reason = this.dispatchStopReason(run, leaf);
 		if (!reason) return true;
 		this.stop(reason);
 		return false;
@@ -310,8 +322,8 @@ export class CacheWarmer {
 		return undefined;
 	}
 
-	private evaluate(run: ActiveRun): CacheWarmingDecision {
-		return evaluateCacheWarming(run.model, lastPromptTokens(this.sessionManager.getBranch()), run.phase);
+	private evaluate(run: ActiveRun, branch = this.sessionManager.getBranch()): CacheWarmingDecision {
+		return evaluateCacheWarming(run.model, lastPromptTokens(branch), run.phase);
 	}
 }
 

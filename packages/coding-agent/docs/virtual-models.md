@@ -99,7 +99,11 @@ return {
 
 The callback must be synchronous and side-effect free. Return `true` only while the provider can reproduce the same route with fresh credentials. Invalidate the decision when a reroute is pending or a relevant setting changes. Omit the callback if you cannot establish this without routing again. It is not saved in the transcript.
 
-Pi applies the usual [cache warming policy](settings.md#model-and-thinking) to the physical request. It checks the route before the decision and again before dispatch, including after resolving auth and running header hooks. A refresh reuses the session ID and prompt, not the previous response or resolved credentials. It never calls `route()` or changes the selection.
+Pi applies the usual [cache warming policy](settings.md#model-and-thinking) to the physical request. The registered provider and its physical catalog entry must keep the same object identity. Returning a fresh model on every lookup prevents warming even when the IDs match. A refresh reuses the session ID and prompt, not the previous response or resolved credentials. It never calls `route()` or changes the selection.
+
+Pi checks eligibility before the decision, after auth and header hooks, and when the adapter's `onPayload` callback returns from `before_provider_request`. Pi cannot observe a private transport's later waits, such as a WebSocket handshake. After its last wait, the transport must check the abort signal and, when present, call `options.canDispatchCacheWarm()` immediately before sending. Skip the send unless it returns `true`. This synchronous check is specific to one refresh. Do not send it as metadata, retain it, or repeat the payload hook.
+
+Once sent, a successful refresh still counts toward the original session's totals if the route expires before the response. Expiry stops further refreshes. Cancelled or superseded requests and responses from another session or branch do not count.
 
 ## Keep routing state
 
