@@ -65,7 +65,7 @@ try {
 	for (const file of files) {
 		const target = join(stage, file.replace(/^src\//, "dist/"));
 		mkdirSync(dirname(target), { recursive: true });
-		if (file.endsWith(".md")) {
+		if ((file.startsWith("docs/") && file.endsWith(".md")) || file.endsWith("/README.md")) {
 			const label = `> **${description}.** Upstream reference. For fork installation and updates, see [the fork guide](${fork.homepage}/tree/main/electivus).\n\n`;
 			const markdown = readFileSync(join(source, file), "utf8");
 			writeFileSync(target, markdown.startsWith(`> **${description}.**`) ? markdown : label + markdown);
