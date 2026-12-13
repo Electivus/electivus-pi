@@ -171,6 +171,23 @@ function mergeHeaders(
 	return merged;
 }
 
+// A veto must remain terminal even if the route recovers before the warmer receives the error.
+// Both lazy setup and provider payload failures use the request signal to distinguish aborts.
+function cacheWarmDispatch(canDispatch: () => boolean, signal?: AbortSignal) {
+	const veto = new AbortController();
+	return {
+		signal: signal ? AbortSignal.any([signal, veto.signal]) : veto.signal,
+		check() {
+			try {
+				if (!canDispatch()) throw new Error("Request is no longer current");
+			} catch (error) {
+				veto.abort(error);
+				throw error;
+			}
+		},
+	};
+}
+
 /** Configured pi-ai Models collection used by coding-agent and SDK consumers. */
 export class ModelRuntime implements Models {
 	private readonly models: MutableModels;
@@ -779,28 +796,26 @@ export class ModelRuntime implements Models {
 				options?.signal,
 			);
 		}
+		const warm = options?.canDispatchCacheWarm && cacheWarmDispatch(options.canDispatchCacheWarm, options.signal);
 		return lazyStream(
 			model,
 			async () => {
 				assertChatModel(model);
 				const prepared = await this.prepareRequest(model, options);
-				const { canDispatchCacheWarm, onPayload } = prepared.options;
-				if (canDispatchCacheWarm) {
-					const checkDispatch = () => {
-						if (!canDispatchCacheWarm()) throw new Error("Request is no longer current");
-					};
-					// Auth, headers and the provider's payload hook can each outlive a refresh.
-					checkDispatch();
+				if (warm) {
+					warm.check();
+					const { onPayload } = prepared.options;
+					prepared.options.signal = warm.signal;
 					prepared.options.onPayload = async (payload, model) => {
 						const result = await onPayload?.(payload, model);
-						checkDispatch();
+						warm.check();
 						return result;
 					};
 				}
 				return prepared.provider.streamSimple(prepared.model, transcript, prepared.options as SimpleStreamOptions);
 			},
 			undefined,
-			options?.signal,
+			warm?.signal ?? options?.signal,
 		);
 	}
 
