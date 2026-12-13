@@ -102,6 +102,43 @@ describe("fetch stream option", () => {
 		expect(globalThis.fetch).toBe(fallback);
 	});
 
+	it("checks each Chat Completions warm before entering a custom fetch, never after it", async () => {
+		const { custom, fallback } = mockFetches();
+		const model = createModel("openai-completions");
+		const canDispatchCacheWarm = vi.fn(() => false);
+		const options = { apiKey: "test-key", fetch: custom, maxRetries: 1, canDispatchCacheWarm };
+		canDispatchCacheWarm.mockImplementationOnce(() => {
+			throw new Error("Revoked");
+		});
+		for (let i = 0; i < 2; i++) {
+			const result = await streamOpenAICompletions(model, context, options).result();
+			expect(result.stopReason).toBe("aborted");
+			expect(custom).not.toHaveBeenCalled();
+		}
+		expect(canDispatchCacheWarm).toHaveBeenCalledTimes(2);
+		canDispatchCacheWarm.mockReturnValueOnce(true);
+		custom.mockImplementationOnce(async () => {
+			const chunk = { choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] };
+			return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			});
+		});
+		const success = await streamOpenAICompletions(model, context, options).result();
+		expect(success.stopReason).toBe("stop");
+		expect(canDispatchCacheWarm).toHaveBeenCalledTimes(3);
+		expect(custom).toHaveBeenCalledOnce();
+		expect(options.fetch).toBe(custom);
+		const [url, init] = custom.mock.calls[0];
+		expect(url.toString()).toBe("https://upstream.test/v1/chat/completions");
+		expect(init?.method).toBe("POST");
+		expect(init?.signal?.aborted).toBe(false);
+		expect(await new Request(url, init).json()).toMatchObject({ model: model.id, stream: true });
+		await streamOpenAICompletions(model, context, { apiKey: "test-key", fetch: custom }).result();
+		expect(custom).toHaveBeenCalledTimes(2);
+		expect(canDispatchCacheWarm).toHaveBeenCalledTimes(3);
+		expectOnlyCustomFetch(custom, fallback);
+	});
+
 	it("uses fetch for Mistral, Codex SSE, and pi-messages HTTP requests", async () => {
 		const { custom, fallback } = mockFetches();
 		await streamMistral(createModel("mistral-conversations"), context, {
