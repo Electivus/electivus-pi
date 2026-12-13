@@ -750,7 +750,12 @@ export class ModelRuntime implements Models {
 		return this.stream(model, context, options).result();
 	}
 
-	streamSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): AssistantMessageEventStream {
+	streamSimple(
+		model: Model<Api>,
+		context: Context,
+		options?: ModelsSimpleStreamOptions,
+		canSend?: () => boolean,
+	): AssistantMessageEventStream {
 		const transcript = normalizeContext(context);
 		if (isVirtualModel(model)) {
 			// Requests outside the agent loop are routed here. Callers sized them before routing, so
@@ -771,7 +776,7 @@ export class ModelRuntime implements Models {
 					// resolves its own, so they are not sent to the wrong vendor.
 					const { apiKey, headers, env, ...rest } = options ?? {};
 					const auth = route.model.provider === model.provider ? { apiKey, headers, env } : {};
-					return this.streamSimple(route.model, context, { ...rest, ...auth, maxTokens, reasoning });
+					return this.streamSimple(route.model, context, { ...rest, ...auth, maxTokens, reasoning }, canSend);
 				},
 				undefined,
 				options?.signal,
@@ -782,6 +787,8 @@ export class ModelRuntime implements Models {
 			async () => {
 				assertChatModel(model);
 				const prepared = await this.prepareRequest(model, options);
+				// Auth and header hooks can outlive a cache warm's route or dispatch deadline.
+				if (canSend && !canSend()) throw new Error("Request is no longer current");
 				return prepared.provider.streamSimple(prepared.model, transcript, prepared.options as SimpleStreamOptions);
 			},
 			undefined,
@@ -1076,7 +1083,21 @@ export class ModelRuntime implements Models {
 		const routed = `${name} routed to ${route.model.provider}/${route.model.id}`;
 		if (!target) throw new Error(`${routed}, which is not a physical model.`);
 		if (!this.hasConfiguredAuth(target.provider)) throw new Error(`${routed}, which has no credentials.`);
-		return { model: target, thinkingLevel: clampThinkingLevel(target, route.thinkingLevel), state: route.state };
+		const resolved: ModelRoute = {
+			model: target,
+			thinkingLevel: clampThinkingLevel(target, route.thinkingLevel),
+			state: route.state,
+		};
+		const { canWarmCache } = route;
+		if (canWarmCache) {
+			const provider = this.getProvider(target.provider);
+			resolved.canWarmCache = () =>
+				this.virtualModels.get(model.provider)?.get(model.id) === virtual &&
+				this.getProvider(target.provider) === provider &&
+				this.getPhysicalModel(target.provider, target.id) === target &&
+				canWarmCache();
+		}
+		return resolved;
 	}
 
 	/** A catalog chat model that is not virtual. */

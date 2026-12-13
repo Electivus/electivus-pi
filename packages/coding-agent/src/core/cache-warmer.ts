@@ -136,7 +136,14 @@ export class CacheWarmer {
 			this.stop("cache warming disabled");
 			return;
 		}
-		if (!isCacheWarmingReplayable(request.model, request.options)) {
+		// Only the runtime can refresh credentials. Never hold on to caller-supplied request auth.
+		if (
+			request.options.apiKey !== undefined ||
+			request.options.headers !== undefined ||
+			request.options.env !== undefined ||
+			!isCacheWarmingReplayable(request.model, request.options) ||
+			!isCurrent()
+		) {
 			this.stop("request cannot be replayed safely");
 			return;
 		}
@@ -156,7 +163,7 @@ export class CacheWarmer {
 		}
 		this.run = {
 			...request,
-			isCurrent,
+			isCurrent: () => isCurrent() && getPromptCacheTtlMs(request.model, request.options) === ttlMs,
 			ttlMs,
 			delayMs,
 			refreshDeadlineAt: 0,
@@ -258,7 +265,12 @@ export class CacheWarmer {
 		run.extensionOverride = extensionOverride;
 		try {
 			const message = await this.models
-				.streamSimple(run.model, run.context, getCacheWarmingRequestOptions(run.options, run.controller.signal))
+				.streamSimple(
+					run.model,
+					run.context,
+					getCacheWarmingRequestOptions(run.options, run.controller.signal),
+					() => this.validateRun(run) && !this.refreshDeadlineMissed(run),
+				)
 				.result();
 			if (!this.validateRun(run)) return;
 			if (message.stopReason !== "error" && message.stopReason !== "aborted") {

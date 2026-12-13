@@ -74,6 +74,12 @@ export interface ModelRoute<TState = unknown> {
 	model: Model<Api>;
 	thinkingLevel: ModelThinkingLevel;
 	/**
+	 * Opt this request into native cache warming. Return true only while the same physical
+	 * request can be replayed with current credentials and the original route context.
+	 * Must be synchronous and side-effect free. Pi never calls the router to warm a cache.
+	 */
+	canWarmCache?: () => boolean;
+	/**
 	 * New router state, stored on the session branch unless it is `request.state` itself. Return
 	 * `request.state` or undefined to keep the current state. Must be JSON-serializable. Ignored for
 	 * `direct` requests.

@@ -85,6 +85,22 @@ Returning `previous` for `continuation` and `failed` for `retry` keeps prompt ca
 
 If `route()` throws, or returns a virtual model or a model without credentials, the request ends with an error response.
 
+## Prompt cache warming
+
+Virtual requests do not warm the cache by default. A router with a stable destination can return `canWarmCache` for that request. For example, if `routes` holds the current routing decision for each session:
+
+```typescript
+return {
+  model: route.model,
+  thinkingLevel: route.thinkingLevel,
+  canWarmCache: () => routes.get(sessionId) === route && Date.now() < route.expiresAt,
+};
+```
+
+The callback must be synchronous and side-effect free. Return `true` only while the provider can reproduce the same route with fresh credentials. Invalidate the decision when a reroute is pending or a relevant setting changes. Omit the callback if you cannot establish this without routing again. It is not saved in the transcript.
+
+Pi applies the usual [cache warming policy](settings.md#model-and-thinking) to the physical request. It checks the route before the decision and again before dispatch, including after resolving auth and running header hooks. A refresh reuses the session ID and prompt, not the previous response or resolved credentials. It never calls `route()` or changes the selection.
+
 ## Keep routing state
 
 `route()` can return `state` next to the model. Pi stores it on the session branch and passes it back as `request.state` on later requests. Use it for decisions the transcript does not record, such as classifier results or a routing phase:
