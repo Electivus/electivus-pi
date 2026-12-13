@@ -15,13 +15,16 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import distribution from "../electivus/distribution.json" with { type: "json" };
+import aiPackage from "../packages/ai/package.json" with { type: "json" };
 import agentPackage from "../packages/coding-agent/package.json" with { type: "json" };
 import { parseModelCatalogRequest, selectModelCatalog } from "./model-catalog-protocol.ts";
 import { execNpmSync } from "./npm-command.mjs";
+import { electivusArchive } from "./pack-electivus.mjs";
 
 const root = join(import.meta.dirname, "..");
 const filename = `electivus-pi-${distribution.version}.tgz`;
-const archive = join(root, ".artifacts/electivus", filename);
+const target = electivusArchive(process.argv.slice(2));
+const archive = join(target.output, filename);
 const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
 assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${digest}  ${filename}\n`);
 
@@ -53,7 +56,7 @@ try {
 	const manifest = JSON.parse(read("package.json"));
 	assert.equal(manifest.name, "@electivus/pi");
 	assert.equal(manifest.version, distribution.version);
-	assert.equal(manifest.private, true);
+	assert.deepEqual(manifest, target.manifest);
 	assert.deepEqual(manifest.bin, { "electivus-pi": "dist/bundle/cli.js" });
 	assert.equal(manifest.scripts, undefined);
 	assert.equal(manifest.homepage, "https://github.com/Electivus/electivus-pi");
@@ -62,6 +65,10 @@ try {
 	assert.equal(manifest.piConfig.fork.upstreamCommit, distribution.upstreamCommit);
 	assert.equal(read("LICENSE"), readFileSync(join(root, "LICENSE"), "utf8"));
 	const notices = read("THIRD_PARTY_NOTICES.txt");
+	assert.ok(
+		notices.includes(`https-proxy-agent ${aiPackage.dependencies["https-proxy-agent"]} (`),
+		"Missing the AI workspace's https-proxy-agent. Run a complete npm ci --ignore-scripts.",
+	);
 	const dataUriReadme = readFileSync(join(root, "node_modules/data-uri-to-buffer/README.md"), "utf8");
 	const license = dataUriReadme.split("License\n-------\n\n")[1].split("\n\n[rfc]:")[0];
 	assert.match(license, /Copyright \(c\) 2014 Nathan Rajlich/);

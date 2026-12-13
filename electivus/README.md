@@ -4,7 +4,7 @@ Electivus maintains this independent CLI. It is not an official release of [Pi](
 
 ## Install a local preview
 
-This preview is a local build. `@electivus/pi` is a proposed npm name, subject to scope rights. Build the archive with the [maintainer guide](https://github.com/Electivus/electivus-pi/blob/main/electivus/RELEASE.md) or use a verified archive and matching checksum from [Electivus releases](https://github.com/Electivus/electivus-pi/releases) if available. Never use a Pi installer, upstream npm package, inherited tag or GitHub source archive to install this CLI.
+Use a verified local build. Do not install `@electivus/pi@0.0.0-stage`, the npm placeholder. Build the archive with the [maintainer guide](https://github.com/Electivus/electivus-pi/blob/main/electivus/RELEASE.md) or use a verified archive and matching checksum from [Electivus releases](https://github.com/Electivus/electivus-pi/releases) if available. Never use a Pi installer, upstream npm package, inherited tag or GitHub source archive to install this CLI.
 
 With Node.js 22.19 or newer and npm, run from the directory containing both files. This example uses a dedicated prefix on macOS or Linux. Replace the version for another build.
 

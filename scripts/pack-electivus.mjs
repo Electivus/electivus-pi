@@ -10,9 +10,13 @@ import agent from "../packages/coding-agent/package.json" with { type: "json" };
 import { execNpmSync } from "./npm-command.mjs";
 
 const root = join(import.meta.dirname, "..");
-const output = join(root, ".artifacts/electivus");
 const { name, version, command, configDir, ...fork } = distribution;
-if (name !== "@electivus/pi" || command !== "electivus-pi" || configDir !== ".electivus-pi") {
+if (
+	name !== "@electivus/pi" ||
+	command !== "electivus-pi" ||
+	configDir !== ".electivus-pi" ||
+	fork.homepage !== "https://github.com/Electivus/electivus-pi"
+) {
 	throw new Error("Refusing to pack outside the Electivus namespace.");
 }
 const description = `${fork.title} — unofficial fork of ${fork.upstream}`;
@@ -36,13 +40,27 @@ const manifest = {
 	),
 };
 
+export function electivusArchive(args) {
+	if (args.length === 0) return { output: join(root, ".artifacts/electivus"), manifest };
+	if (
+		args.length !== 2 ||
+		args[0] !== "--preview" ||
+		args[1] !== version ||
+		!/^\d+\.\d+\.\d+-preview\.\d+$/.test(version)
+	) {
+		throw new Error(`Expected --preview ${version} matching the preview in electivus/distribution.json`);
+	}
+	const { private: _private, ...preview } = manifest;
+	return { output: join(root, ".artifacts/electivus-preview"), manifest: preview };
+}
+
 function trackedFiles(cwd, patterns) {
 	return execFileSync("git", ["ls-files", "-z", "--", ...patterns], { cwd, encoding: "utf8" })
 		.split("\0")
 		.filter(Boolean);
 }
 
-function pack(stage) {
+function pack(stage, { output, manifest }) {
 	writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 	execFileSync(process.execPath, ["scripts/build-coding-agent-bundle.mjs", "--electivus", stage], {
 		cwd: root,
@@ -118,7 +136,7 @@ export function writeArchiveChecksum(directory, result) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const stage = mkdtempSync(join(tmpdir(), "electivus-pi-pack-"));
 	try {
-		pack(stage);
+		pack(stage, electivusArchive(process.argv.slice(2)));
 	} finally {
 		rmSync(stage, { recursive: true, force: true });
 	}
