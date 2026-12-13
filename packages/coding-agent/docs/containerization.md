@@ -1,3 +1,5 @@
+> **Electivus Pi — unofficial fork of earendil-works/pi.** The install commands on this page are for **official Pi**, not this fork. See [the Electivus Pi guide](https://github.com/Electivus/electivus-pi/tree/main/electivus).
+
 # Run Pi in an isolated environment
 
 Use an isolated environment to limit the files, credentials, processes, and network services that generated commands can access or affect.

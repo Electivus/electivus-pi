@@ -1,0 +1,10 @@
+{
+	"name": "@electivus/pi",
+	"version": "0.1.0-preview.1",
+	"title": "Electivus Pi",
+	"command": "electivus-pi",
+	"configDir": ".electivus-pi",
+	"homepage": "https://github.com/Electivus/electivus-pi",
+	"upstream": "earendil-works/pi",
+	"upstreamCommit": "e32e5aba9715a287ea01781abbf691ea38abce0b"
+}

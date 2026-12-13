@@ -1,17 +1,13 @@
 name: Bug Report
-description: Report something that's broken
+description: Report a bug in the unofficial Electivus Pi CLI
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        **Before you start:** Read [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTING.md).
+        This form is for **Electivus Pi**, the unofficial fork. Read the [contribution guide](https://github.com/Electivus/electivus-pi/blob/main/CONTRIBUTING.md). New contributors' issues may be closed automatically for review.
 
-        New issues from new contributors are auto-closed by default. Maintainers review auto-closed issues daily. Issues that do not meet the quality bar in [CONTRIBUTING.md](https://github.com/earendil-works/pi/blob/main/CONTRIBUTING.md) will not be reopened or receive a reply.
-
-        Keep this short. If it doesn't fit on one screen, it's too long. Write in your own voice.
-
-        **Important:** before reporting an issue in core, please validate first with `pi -ne` that this is not caused by an extension you loaded.
+        Try `electivus-pi -ne` to check whether an extension caused the problem. Keep the report short and omit credentials, private sessions and personal data.
 
   - type: textarea
     id: description
@@ -40,6 +36,6 @@ body:
     id: version
     attributes:
       label: Version
-      description: e.g. 0.49.0
+      description: Paste the output of `electivus-pi --version`.
     validations:
       required: false

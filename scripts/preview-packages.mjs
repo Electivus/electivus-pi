@@ -13,6 +13,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { execNpmSync } from "./npm-command.mjs";
+import { requireUpstreamRelease } from "./require-upstream-release.mjs";
 import { getPublicWorkspacePackages } from "./release-packages.mjs";
 
 const BASE_URL = "https://pkg.earendil.com";
@@ -249,6 +250,7 @@ const [command, ...argv] = process.argv.slice(2);
 const commands = { pack, publish, "delete-ref": deleteRef };
 try {
 	if (!commands[command]) throw new UsageError(USAGE);
+	if (command !== "pack") requireUpstreamRelease();
 	await commands[command](argv);
 } catch (error) {
 	console.error(error instanceof UsageError ? error.message : `preview-packages: ${error.message}`);

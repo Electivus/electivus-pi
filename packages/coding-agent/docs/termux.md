@@ -1,3 +1,5 @@
+> **Electivus Pi — unofficial fork of earendil-works/pi.** The install commands on this page are for **official Pi**, not this fork. See [the Electivus Pi guide](https://github.com/Electivus/electivus-pi/tree/main/electivus).
+
 # Run Pi on Android with Termux
 
 Pi runs on Android through [Termux](https://termux.dev/), a terminal emulator and Linux environment. Text input, file tools, and shell commands are supported. Pi can copy and paste text through the Android clipboard with Termux:API. Clipboard image paste is not supported.

@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { produceArtifactSet } from "./package-artifacts.mjs";
 import { getPublicWorkspacePackages } from "./release-packages.mjs";
 import { execNpmSync } from "./npm-command.mjs";
+import { requireUpstreamRelease } from "./require-upstream-release.mjs";
+
+requireUpstreamRelease();
 
 const dryRun = process.argv.includes("--dry-run");
 const unknownArgs = process.argv.slice(2).filter((arg) => arg !== "--dry-run");

@@ -1,6 +1,6 @@
 import { type ClientIdentity, PI_ATTRIBUTION } from "@earendil-works/pi-ai";
 import type { GoogleAiUltraClient } from "@earendil-works/pi-ai/providers/google-ai-ultra";
-import { VERSION } from "../config.ts";
+import { APP_NAME, FORK, VERSION } from "../config.ts";
 
 /**
  * pi's Google `Desktop app` OAuth client for the Google AI Ultra plan, approved by Google for pi only. Forks and other
@@ -8,10 +8,15 @@ import { VERSION } from "../config.ts";
  * secret (RFC 8252 8.5), and Google treats it as non-confidential. Loopback redirect, PKCE and DPoP protect the
  * user's sign-in.
  */
-export const PI_GOOGLE_AI_ULTRA_CLIENT: GoogleAiUltraClient = {
+const googleAiUltraClient: GoogleAiUltraClient = {
 	clientId: "1023131902207-qip7ip8p3hl0hi4cptjkv2dkigkt03om.apps.googleusercontent.com",
 	clientSecret: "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",
 };
+
+// Use the build flag directly so esbuild omits the official client from the fork entirely.
+declare const PI_ELECTIVUS: boolean;
+export const PI_GOOGLE_AI_ULTRA_CLIENT =
+	typeof PI_ELECTIVUS !== "undefined" && PI_ELECTIVUS ? undefined : googleAiUltraClient;
 
 /**
  * How pi's requests identify it to providers: a detailed `User-Agent` with pi's version, and attribution to pi as a
@@ -19,8 +24,8 @@ export const PI_GOOGLE_AI_ULTRA_CLIENT: GoogleAiUltraClient = {
  */
 export function getClientIdentity(): ClientIdentity {
 	return {
-		userAgent: "detailed",
+		userAgent: FORK ? { custom: `${APP_NAME}/${VERSION}` } : "detailed",
 		version: VERSION,
-		attribution: PI_ATTRIBUTION,
+		attribution: FORK ? { ...PI_ATTRIBUTION, name: FORK.title, url: FORK.homepage } : PI_ATTRIBUTION,
 	};
 }

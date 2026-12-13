@@ -1,6 +1,6 @@
-# Contributing to pi
+# Contributing to Electivus Pi
 
-This guide exists to save both sides time.
+This repository maintains the unofficial Electivus Pi distribution. For installation and profile details, see the [fork guide](electivus/README.md). Report problems here, not to the upstream Pi community.
 
 ## Philosophy
 
@@ -22,7 +22,7 @@ If you use an agent, run it from the `pi` root directory so it picks up `AGENTS.
 
 All issues and PRs from new contributors are auto-closed by default.
 
-Issues submitted Friday through Sunday are not guaranteed to be reviewed.  If something is urgent, ask on Discord: https://discord.com/invite/3cU7Bz4UPx
+Issues submitted Friday through Sunday are not guaranteed to be reviewed. Include the impact and a short reproduction in the issue.
 
 Maintainers review auto-closed issues daily and reopen worthwhile ones. Issues that do not meet the quality bar below will not be reopened or receive a reply.
 
@@ -72,7 +72,7 @@ If you are adding a new provider to `packages/ai`, see `AGENTS.md` for required 
 
 ## Questions?
 
-Ask on [Discord](https://discord.com/invite/nKXTsAcmbT).
+Check the [Electivus Pi guide](electivus/README.md) and search [Electivus issues](https://github.com/Electivus/electivus-pi/issues). Do not share credentials or private sessions.
 
 ## FAQ
 
@@ -82,7 +82,7 @@ pi receives more issues than the maintainers can responsibly review in real time
 
 ### Why are weekend issues lower priority?
 
-We triage the tracker during working hours. That means more issues can accumulate over the weekend. Anything submitted Friday through Sunday may be missed or given lower priority in the Monday review queue. If a problem is urgent, ask on Discord and include the short version, a repro, and the relevant logs.
+We triage the tracker during working hours. That means more issues can accumulate over the weekend. Anything submitted Friday through Sunday may be missed or given lower priority in the Monday review queue. Include a minimal reproduction and only the relevant, redacted log lines in your report.
 
 ### Why do some issues get no reply?
 

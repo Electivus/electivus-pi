@@ -1,6 +1,7 @@
 import { formatUserAgent } from "@earendil-works/pi-ai";
+import { APP_NAME, FORK } from "../config.ts";
 
-/** pi's `User-Agent` for its own network requests; the same detailed form pi-ai sends to providers. */
+/** Identify the installed CLI on its own network requests. */
 export function getPiUserAgent(version: string): string {
-	return formatUserAgent({ userAgent: "detailed", version });
+	return FORK ? `${APP_NAME}/${version}` : formatUserAgent({ userAgent: "detailed", version });
 }
