@@ -1,11 +1,32 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
+import distribution from "../electivus/distribution.json" with { type: "json" };
+import { writeArchiveChecksum } from "./pack-electivus.mjs";
 
 const root = join(import.meta.dirname, "..");
+const packed = { name: distribution.name, filename: `electivus-pi-${distribution.version}.tgz` };
+
+for (const [format, result] of [
+	["npm 10/11 array", [packed]],
+	["npm 12 package map", { other: { name: "other", filename: "other.tgz" }, [packed.name]: packed }],
+]) {
+	test(`checksums the Electivus archive from an ${format}`, (t) => {
+		const directory = mkdtempSync(join(tmpdir(), "electivus-pack-"));
+		t.after(() => rmSync(directory, { recursive: true, force: true }));
+		const archive = join(directory, packed.filename);
+		const bytes = Buffer.from([0x1f, 0x8b, 0x00, 0xff]);
+		writeFileSync(archive, bytes);
+		writeArchiveChecksum(directory, result);
+		const digest = createHash("sha256").update(bytes).digest("hex");
+		assert.equal(readFileSync(`${archive}.sha256`, "utf8"), `${digest}  ${packed.filename}\n`);
+	});
+}
 
 test("inherited tag, release and deployment workflows are not active in the fork", () => {
 	const directory = join(root, ".github/workflows");

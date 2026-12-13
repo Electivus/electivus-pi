@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import distribution from "../electivus/distribution.json" with { type: "json" };
 import agent from "../packages/coding-agent/package.json" with { type: "json" };
 import { execNpmSync } from "./npm-command.mjs";
@@ -41,8 +42,7 @@ function trackedFiles(cwd, patterns) {
 		.filter(Boolean);
 }
 
-const stage = mkdtempSync(join(tmpdir(), "electivus-pi-pack-"));
-try {
+function pack(stage) {
 	writeFileSync(join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 	execFileSync(process.execPath, ["scripts/build-coding-agent-bundle.mjs", "--electivus", stage], {
 		cwd: root,
@@ -92,16 +92,34 @@ try {
 	}
 
 	mkdirSync(output, { recursive: true });
-	const [{ filename }] = JSON.parse(
+	const result = JSON.parse(
 		execNpmSync(["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", output], {
 			cwd: stage,
 			encoding: "utf8",
 		}),
 	);
-	const archive = join(output, filename);
+	const { archive, digest } = writeArchiveChecksum(output, result);
+	console.log(`${description} v${version}\n${archive}\nSHA-256: ${digest}`);
+}
+
+export function writeArchiveChecksum(directory, result) {
+	// npm 10/11 return an array; npm 12 keys the result by package name.
+	const packed = Array.isArray(result) ? (result.length === 1 ? result[0] : undefined) : result?.[name];
+	const filename = `electivus-pi-${version}.tgz`;
+	if (packed?.name !== name || packed.filename !== filename) {
+		throw new Error(`npm pack returned an unexpected result for ${name}@${version}`);
+	}
+	const archive = join(directory, filename);
 	const digest = createHash("sha256").update(readFileSync(archive)).digest("hex");
 	writeFileSync(`${archive}.sha256`, `${digest}  ${filename}\n`);
-	console.log(`${description} v${version}\n${archive}\nSHA-256: ${digest}`);
-} finally {
-	rmSync(stage, { recursive: true, force: true });
+	return { archive, digest };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	const stage = mkdtempSync(join(tmpdir(), "electivus-pi-pack-"));
+	try {
+		pack(stage);
+	} finally {
+		rmSync(stage, { recursive: true, force: true });
+	}
 }
