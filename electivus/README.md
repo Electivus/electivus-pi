@@ -4,7 +4,7 @@ Electivus maintains this independent CLI. It is not an official release of [Pi](
 
 ## Install a local preview
 
-This preview is a local build. `@electivus/pi` is a proposed npm name, subject to scope rights. Build the archive with the [maintainer guide](https://github.com/Electivus/electivus-pi/blob/main/electivus/RELEASE.md) or use a verified archive and matching checksum from [Electivus releases](https://github.com/Electivus/electivus-pi/releases) if available. Never use a Pi installer, upstream npm package, inherited tag or GitHub source archive to install this CLI.
+Use a verified local build. Do not install `@electivus/pi@0.0.0-stage`, the npm placeholder. Build the archive with the [maintainer guide](https://github.com/Electivus/electivus-pi/blob/main/electivus/RELEASE.md) or use a verified archive and matching checksum from [Electivus releases](https://github.com/Electivus/electivus-pi/releases) if available. Never use a Pi installer, upstream npm package, inherited tag or GitHub source archive to install this CLI.
 
 With Node.js 22.19 or newer and npm, run from the directory containing both files. This example uses a dedicated prefix on macOS or Linux. Replace the version for another build.
 
@@ -20,6 +20,20 @@ npm install -g --ignore-scripts --prefix "$prefix" "./$archive"
 ```
 
 Add `$prefix/bin` to PATH if desired. The command is **`electivus-pi`**, never `pi`. npm may fetch runtime dependencies. To upgrade or roll back, verify the desired archive and repeat the install into the same prefix. To remove the CLI, run `npm uninstall -g --ignore-scripts --prefix "$prefix" @electivus/pi`. This leaves your data in place.
+
+## Install a published npm preview
+
+Use this example only after [Electivus](https://github.com/Electivus/electivus-pi) confirms that `0.1.0-preview.1` was approved and published under `preview`. Tags can move, so check the tag and install the confirmed version. While `latest` points to the `0.0.0-stage` placeholder, do not install `@electivus/pi` without a version or use `@electivus/pi@latest`.
+
+```sh
+set -e
+prefix="$HOME/.local/electivus-pi"
+test "$(npm view @electivus/pi@0.1.0-preview.1 dist-tags.preview)" = 0.1.0-preview.1
+npm install -g --ignore-scripts --prefix "$prefix" @electivus/pi@0.1.0-preview.1
+"$prefix/bin/electivus-pi" --version
+```
+
+Check that the CLI identifies itself as **Electivus Pi** and reports `v0.1.0-preview.1`.
 
 ## What differs from Pi
 

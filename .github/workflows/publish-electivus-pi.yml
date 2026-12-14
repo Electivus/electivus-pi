@@ -1,0 +1,123 @@
+name: Stage Electivus Pi preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact preview version in electivus/distribution.json
+        type: string
+        required: true
+      stage:
+        description: Send this run's verified tarball to npm for manual approval
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: electivus-pi-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository_id == '1495124247' &&
+      github.repository == 'Electivus/electivus-pi' && github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.preview.outputs.version }}
+      sha512: ${{ steps.preview.outputs.sha512 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the dispatch and source
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          test "$GITHUB_WORKFLOW_REF" = 'Electivus/electivus-pi/.github/workflows/publish-electivus-pi.yml@refs/heads/main'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(jq -er .version electivus/distribution.json)" = "$EXPECTED_VERSION"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - name: Build, install and dry-run the preview
+        id: preview
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          umask 022
+          test "$(npm --version)" = 11.20.0
+          npm ci --ignore-scripts --include=dev --include=optional --no-audit --no-fund
+          hash=a4d63f6516f7c82bf96efe0cdb9b2c4cac8bf66d4539f5a0513d3350433f660c
+          catalog="$RUNNER_TEMP/models.all.json"
+          curl -fsS "https://pi.dev/api/models/revisions/sha256-$hash?types=chat,image,classifier" -o "$catalog"
+          printf '%s  %s\n' "$hash" "$catalog" | sha256sum -c -
+          node packages/ai/scripts/hydrate-model-catalog.ts "$catalog"
+          npm run check
+          node --test scripts/electivus-release.test.mjs
+          npm run pack:electivus -- --preview "$EXPECTED_VERSION"
+          git diff --exit-code HEAD
+          version=$(jq -er .version electivus/distribution.json)
+          archive=".artifacts/electivus-preview/electivus-pi-$version.tgz"
+          digest=$(shasum -a 512 "$archive")
+          npm run check:electivus -- --preview "$EXPECTED_VERSION"
+          npm stage publish "$archive" --dry-run --offline --access public --tag preview --registry=https://registry.npmjs.org/ --provenance --ignore-scripts
+          mv "$archive" "$RUNNER_TEMP/"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha512=${digest%% *}" >> "$GITHUB_OUTPUT"
+          printf '@electivus/pi@%s at %s\n\nSHA-512: %s\n' "$version" "$GITHUB_SHA" "${digest%% *}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: electivus-pi-preview
+          path: ${{ runner.temp }}/electivus-pi-${{ steps.preview.outputs.version }}.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    needs: build
+    if: inputs.stage && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      id-token: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SHA512: ${{ needs.build.outputs.sha512 }}
+      NPM_CONFIG_USERCONFIG: /dev/null
+    steps:
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: electivus-pi-preview
+          path: ${{ runner.temp }}/preview
+      - name: Verify the tarball without checking out the repository
+        shell: bash
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]] || exit 1
+          archive="$RUNNER_TEMP/preview/electivus-pi-$VERSION.tgz"
+          shopt -s dotglob
+          files=("$RUNNER_TEMP"/preview/*)
+          test "${#files[@]}" -eq 1
+          test -f "$archive"
+          test ! -L "$archive"
+          digest=$(shasum -a 512 "$archive")
+          test "${digest%% *}" = "$SHA512"
+          tar -xOzf "$archive" package/package.json | jq -se --arg version "$VERSION" '
+            length == 1 and (.[0] |
+              .name == "@electivus/pi" and .version == $version and
+              .repository == {"type":"git","url":"git+https://github.com/Electivus/electivus-pi.git"} and
+              .bin == {"electivus-pi":"dist/bundle/cli.js"} and
+              (has("private") or has("scripts") or has("publishConfig") or has("tag") | not))'
+      - name: Stage for npm approval
+        run: |
+          test "$(npm --version)" = 11.20.0
+          npm stage publish "$RUNNER_TEMP/preview/electivus-pi-$VERSION.tgz" --access public --tag preview --registry=https://registry.npmjs.org/ --provenance --ignore-scripts

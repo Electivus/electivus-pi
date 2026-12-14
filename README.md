@@ -1,6 +1,6 @@
 # Electivus Pi — unofficial fork of earendil-works/pi
 
-This is an independent distribution, not an official or endorsed release of [Pi](https://github.com/earendil-works/pi). Use [Electivus installation instructions](electivus/README.md) for `electivus-pi`, [release preparation](electivus/RELEASE.md) for local builds, and [Electivus issues](https://github.com/Electivus/electivus-pi/issues) for support. `@electivus/pi` is a proposed npm name. We have not published it or confirmed scope rights.
+This is an independent distribution, not an official or endorsed release of [Pi](https://github.com/earendil-works/pi). Use [Electivus installation instructions](electivus/README.md) for `electivus-pi`, [release preparation](electivus/RELEASE.md) for local builds and npm review, and [Electivus issues](https://github.com/Electivus/electivus-pi/issues) for support. `@electivus/pi@0.0.0-stage` is an npm placeholder, not a CLI release.
 
 For **official Pi**, use [pi.dev](https://pi.dev) or [upstream downloads](https://github.com/earendil-works/pi/releases). The logo, npm badge and installation examples below describe upstream Pi. Its installers, `pi` command and updates do **not** install Electivus Pi.
 
