@@ -147,7 +147,7 @@ Object.defineProperty(globalThis, "fetch", { get: () => capture, set() {} });
 		return result;
 	}
 
-	const banner = `${notice} v${manifest.version} (${manifest.homepage})`;
+	const banner = `${notice} v${agentPackage.version} (distribution v${manifest.version}, ${manifest.homepage})`;
 	assert.equal(run(["--version"]).stdout.trim(), banner);
 	for (const args of [["--help"], ["install", "--help"], ["update", "--help"]]) {
 		const help = run([...args, "--offline"]).stdout;
