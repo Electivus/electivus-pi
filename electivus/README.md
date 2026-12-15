@@ -33,7 +33,7 @@ npm install -g --ignore-scripts --prefix "$prefix" @electivus/pi@0.1.0-preview.1
 "$prefix/bin/electivus-pi" --version
 ```
 
-Check that the CLI identifies itself as **Electivus Pi** and reports `v0.1.0-preview.1`.
+Check that the CLI identifies itself as **Electivus Pi** and reports `v0.1.0-preview.1`. When `--version` lists two versions, the first is the upstream Pi version for compatibility checks. The `distribution` label marks the version of `@electivus/pi`.
 
 ## What differs from Pi
 

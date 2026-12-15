@@ -621,7 +621,9 @@ export const CONFIG_DIR_NAME: string = pkg.piConfig?.configDir || ".pi";
 export const VERSION: string = pkg.version || "0.0.0";
 
 export const FORK_NOTICE = FORK ? `${FORK.title} — unofficial fork of ${FORK.upstream}` : undefined;
-export const CLI_VERSION = FORK ? `${FORK_NOTICE} v${VERSION} (${FORK.homepage})` : VERSION;
+export const CLI_VERSION = FORK
+	? `${FORK_NOTICE} v${FORK.upstreamVersion} (distribution v${VERSION}, ${FORK.homepage})`
+	: VERSION;
 
 const envPrefix = FORK ? APP_NAME.toUpperCase().replaceAll("-", "_") : APP_NAME.toUpperCase();
 export const ENV_AGENT_DIR = `${envPrefix}_CODING_AGENT_DIR`;
