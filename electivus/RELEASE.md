@@ -45,7 +45,7 @@ Inspect the actual output in `.artifacts/electivus/`. For this preview:
 
 ```sh
 cd .artifacts/electivus
-archive=electivus-pi-0.1.0-preview.1.tgz
+archive=electivus-pi-0.1.0-preview.2.tgz
 shasum -a 256 -c "$archive.sha256"
 tar -tzf "$archive"
 tar -xOf "$archive" package/package.json
@@ -59,7 +59,7 @@ Confirm the single CLI entry, fork URLs and upstream attribution. Compare the bu
 
 The [preview workflow](../.github/workflows/publish-electivus-pi.yml) runs only on manual dispatch from `Electivus/electivus-pi` on `main`. Merges, pushes, tags and pull requests cannot stage a package. **Do not install `@electivus/pi@0.0.0-stage`.** This public npm placeholder reserves the name. A registry lookup failure is not permission to bootstrap a package.
 
-1. Review the source commit and the version in [distribution.json](distribution.json). Dispatch with `version=0.1.0-preview.1` and leave `stage` off. The version confirms the metadata and cannot override it. The build uses Node.js 26.13.1 and npm 11.20.0. It checks the CLI and runs an offline dry run without an OIDC token. This does not test registry authorization or provenance.
+1. Review the source commit and the version in [distribution.json](distribution.json). Dispatch with `version=0.1.0-preview.2` and leave `stage` off. The version confirms the metadata and cannot override it. The build uses Node.js 26.13.1 and npm 11.20.0. It checks the CLI and runs an offline dry run without an OIDC token. This does not test registry authorization or provenance.
 2. Before a real submission, protect the GitHub environment `npm` with a required reviewer and restrict it to `main`. After the workflow exists on `main`, the package owner configures [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers) for GitHub Actions. Use owner `Electivus`, repository `electivus-pi`, workflow filename `publish-electivus-pi.yml` and environment `npm`. Allow only staging, not direct publication or dist-tag management. Require 2FA and disallow tokens. The configuration expires without a first successful publish within two days.
 3. With separate release approval, dispatch with the same version and `stage` on. Before approving the environment, check **that run's** commit, artifact and SHA-512 in the summary. Only the stage job can request an OIDC token. It verifies the same tarball without a checkout or rebuild, then submits it to the public npm registry with provenance and tag `preview`. It never sets `latest`.
 4. A maintainer must [review the staged package](https://docs.npmjs.com/staged-publishing) separately. Compare the downloaded tarball's SHA-512, version and tag with that run before any 2FA approval. Check the staged and published versions before retrying an interrupted submission. Reruns cannot stage again.
@@ -67,13 +67,13 @@ The [preview workflow](../.github/workflows/publish-electivus-pi.yml) runs only 
 Run the local preview rehearsal from the root of the same checkout with the dependencies and pinned catalog above. These explicit commands omit `private` only in `.artifacts/electivus-preview/` and do not submit anything.
 
 ```sh
-npm run pack:electivus -- --preview 0.1.0-preview.1
-npm run check:electivus -- --preview 0.1.0-preview.1
-npm stage publish .artifacts/electivus-preview/electivus-pi-0.1.0-preview.1.tgz --dry-run --offline --access public --tag preview --registry=https://registry.npmjs.org/ --provenance --ignore-scripts
+npm run pack:electivus -- --preview 0.1.0-preview.2
+npm run check:electivus -- --preview 0.1.0-preview.2
+npm stage publish .artifacts/electivus-preview/electivus-pi-0.1.0-preview.2.tgz --dry-run --offline --access public --tag preview --registry=https://registry.npmjs.org/ --provenance --ignore-scripts
 ```
 
 ## Other releases require separate approval
 
-- Choose an independent SemVer in `distribution.json` and update [the fork changelog](CHANGELOG.md) and examples. For `0.1.0-preview.1`, use tag `electivus-pi-v0.1.0-preview.1`, channel `preview` and title **Electivus Pi 0.1.0-preview.1 — unofficial fork of earendil-works/pi**. Stable builds would drop the prerelease suffix. Never use upstream `v*`, `stable` or `pi.dev` release channels.
+- Choose an independent SemVer in `distribution.json` and update [the fork changelog](CHANGELOG.md) and examples. For `0.1.0-preview.2`, use tag `electivus-pi-v0.1.0-preview.2`, channel `preview` and title **Electivus Pi 0.1.0-preview.2 — unofficial fork of earendil-works/pi**. Stable builds would drop the prerelease suffix. Never use upstream `v*`, `stable` or `pi.dev` release channels.
 - Only [Electivus/electivus-pi releases](https://github.com/Electivus/electivus-pi/releases) may carry these CLI downloads. Include the verified `.tgz`, matching `.tgz.sha256`, origin record above, differences from Pi, upgrade instructions and [fork support](https://github.com/Electivus/electivus-pi/issues). Checksums are integrity checks, not signatures.
 - Keep inherited release and publishing workflows in [the inactive archive](../.github/upstream-workflows/). Never use upstream release, preview, catalog or announcement scripts for the fork. No publication, tag, signing, deployment or Actions enablement is needed to build or test.
