@@ -1,6 +1,6 @@
 {
 	"name": "@electivus/pi",
-	"version": "0.1.0-preview.1",
+	"version": "0.1.0-preview.2",
 	"title": "Electivus Pi",
 	"command": "electivus-pi",
 	"configDir": ".electivus-pi",

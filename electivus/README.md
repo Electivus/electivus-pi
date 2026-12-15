@@ -10,7 +10,7 @@ With Node.js 22.19 or newer and npm, run from the directory containing both file
 
 ```sh
 set -e
-archive=electivus-pi-0.1.0-preview.1.tgz
+archive=electivus-pi-0.1.0-preview.2.tgz
 shasum -a 256 -c "$archive.sha256"
 # Continue only if the filename and digest match the trusted release record.
 prefix="$HOME/.local/electivus-pi"
@@ -23,17 +23,17 @@ Add `$prefix/bin` to PATH if desired. The command is **`electivus-pi`**, never `
 
 ## Install a published npm preview
 
-Use this example only after [Electivus](https://github.com/Electivus/electivus-pi) confirms that `0.1.0-preview.1` was approved and published under `preview`. Tags can move, so check the tag and install the confirmed version. While `latest` points to the `0.0.0-stage` placeholder, do not install `@electivus/pi` without a version or use `@electivus/pi@latest`.
+Use this example only after [Electivus](https://github.com/Electivus/electivus-pi) confirms that `0.1.0-preview.2` was approved and published under `preview`. Tags can move, so check the tag and install the confirmed version. While `latest` points to the `0.0.0-stage` placeholder, do not install `@electivus/pi` without a version or use `@electivus/pi@latest`.
 
 ```sh
 set -e
 prefix="$HOME/.local/electivus-pi"
-test "$(npm view @electivus/pi@0.1.0-preview.1 dist-tags.preview)" = 0.1.0-preview.1
-npm install -g --ignore-scripts --prefix "$prefix" @electivus/pi@0.1.0-preview.1
+test "$(npm view @electivus/pi@0.1.0-preview.2 dist-tags.preview)" = 0.1.0-preview.2
+npm install -g --ignore-scripts --prefix "$prefix" @electivus/pi@0.1.0-preview.2
 "$prefix/bin/electivus-pi" --version
 ```
 
-Check that the CLI identifies itself as **Electivus Pi** and reports `v0.1.0-preview.1`. When `--version` lists two versions, the first is the upstream Pi version for compatibility checks. The `distribution` label marks the version of `@electivus/pi`.
+Check that `--version` identifies **Electivus Pi**. The upstream Pi version comes first for compatibility checks, followed by `distribution v0.1.0-preview.2`.
 
 ## What differs from Pi
 
